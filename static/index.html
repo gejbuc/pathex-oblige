@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>2026 World Cup Path Explorer</title>
+        <style>
+            :root {
+                --bg: #0a0e1a;
+                --surface: #111827;
+                --surface2: #1a2236;
+                --border: #1e2d45;
+                --accent: #3b82f6;
+                --accent2: #f59e0b;
+                --text: #f1f5f9;
+                --muted: #94a3b8;
+                --green: #10b981;
+                --red: #ef4444;
+                --radius: 12px;
+            }
+
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+
+            body {
+                background: var(--bg);
+                color: var(--text);
+                font-family:
+                    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                min-height: 100vh;
+            }
+
+            /* ── Header ── */
+            header {
+                background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+                border-bottom: 1px solid var(--border);
+                padding: 24px 32px;
+                display: flex;
+                align-items: center;
+                gap: 16px;
+            }
+            header .logo {
+                font-size: 2rem;
+            }
+            header h1 {
+                font-size: 1.4rem;
+                font-weight: 700;
+                letter-spacing: -0.02em;
+            }
+            header p {
+                font-size: 0.85rem;
+                color: var(--muted);
+                margin-top: 2px;
+            }
+
+            /* ── Layout ── */
+            main {
+                max-width: 900px;
+                margin: 40px auto;
+                padding: 0 20px;
+            }
+
+            /* ── Search bar ── */
+            .search-wrap {
+                display: flex;
+                gap: 10px;
+                margin-bottom: 36px;
+            }
+            .team-select {
+                flex: 1;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                color: var(--text);
+                font-size: 1rem;
+                padding: 14px 18px;
+                appearance: none;
+                cursor: pointer;
+                transition: border-color 0.2s;
+            }
+            .team-select:hover,
+            .team-select:focus {
+                border-color: var(--accent);
+                outline: none;
+            }
+            .btn {
+                background: var(--accent);
+                color: #fff;
+                border: none;
+                border-radius: var(--radius);
+                font-size: 1rem;
+                font-weight: 600;
+                padding: 14px 28px;
+                cursor: pointer;
+                transition:
+                    background 0.2s,
+                    transform 0.1s;
+            }
+            .btn:hover {
+                background: #2563eb;
+            }
+            .btn:active {
+                transform: scale(0.97);
+            }
+
+            /* ── Team card header ── */
+            .team-header {
+                background: linear-gradient(
+                    135deg,
+                    var(--surface) 0%,
+                    var(--surface2) 100%
+                );
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 24px 28px;
+                margin-bottom: 8px;
+                display: flex;
+                align-items: center;
+                gap: 20px;
+            }
+            .team-flag {
+                font-size: 3.5rem;
+                line-height: 1;
+            }
+            .team-info h2 {
+                font-size: 1.8rem;
+                font-weight: 800;
+                letter-spacing: -0.03em;
+            }
+            .team-info .sub {
+                font-size: 0.9rem;
+                color: var(--muted);
+                margin-top: 4px;
+            }
+            .team-info .badge {
+                display: inline-block;
+                background: var(--accent);
+                color: #fff;
+                font-size: 0.75rem;
+                font-weight: 700;
+                padding: 3px 10px;
+                border-radius: 99px;
+                margin-top: 8px;
+                letter-spacing: 0.04em;
+            }
+
+            /* ── Bracket path ── */
+            .path-label {
+                font-size: 0.75rem;
+                font-weight: 700;
+                letter-spacing: 0.1em;
+                text-transform: uppercase;
+                color: var(--muted);
+                margin: 28px 0 12px;
+            }
+
+            .rounds {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+
+            .round-card {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 18px 22px;
+                display: grid;
+                grid-template-columns: 90px 1fr auto;
+                align-items: center;
+                gap: 16px;
+                transition:
+                    border-color 0.2s,
+                    background 0.2s;
+                position: relative;
+                overflow: hidden;
+            }
+            .round-card::before {
+                content: "";
+                position: absolute;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                width: 3px;
+                background: var(--stage-color, var(--border));
+                border-radius: 3px 0 0 3px;
+            }
+            .round-card:hover {
+                border-color: var(--accent);
+                background: var(--surface2);
+            }
+
+            .round-card.r32 {
+                --stage-color: #64748b;
+            }
+            .round-card.r16 {
+                --stage-color: #3b82f6;
+            }
+            .round-card.qf {
+                --stage-color: #8b5cf6;
+            }
+            .round-card.sf {
+                --stage-color: #f59e0b;
+            }
+            .round-card.final {
+                --stage-color: #10b981;
+                border-color: #10b98144;
+                background: #10b98108;
+            }
+
+            .stage-badge {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 4px;
+            }
+            .stage-emoji {
+                font-size: 1.4rem;
+            }
+            .stage-name {
+                font-size: 0.65rem;
+                font-weight: 700;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                color: var(--muted);
+            }
+
+            .opponent-wrap {
+            }
+            .vs-label {
+                font-size: 0.7rem;
+                color: var(--muted);
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                margin-bottom: 4px;
+            }
+            .opponent-name {
+                font-size: 1.05rem;
+                font-weight: 600;
+            }
+            .opponent-name.self {
+                color: var(--muted);
+                font-style: italic;
+            }
+            .opponent-options {
+                margin-top: 8px;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .opponent-options.hidden {
+                display: none;
+            }
+            .opt-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 3px 10px;
+                font-size: 0.78rem;
+                color: var(--text);
+            }
+            .opt-chip.default {
+                border-color: var(--accent);
+                background: #0e3a4a;
+                color: #93c5fd;
+            }
+            .opt-chip.self {
+                color: var(--muted);
+                font-style: italic;
+            }
+            .opt-rank {
+                font-size: 0.68rem;
+                color: var(--muted);
+                background: #0e2533;
+                border-radius: 999px;
+                padding: 1px 6px;
+            }
+            .opponent-toggle {
+                margin-top: 8px;
+                font-size: 0.78rem;
+                color: var(--accent);
+                background: none;
+                border: none;
+                cursor: pointer;
+                padding: 0;
+            }
+            .opponent-toggle:hover {
+                text-decoration: underline;
+            }
+            .count-chip {
+                display: inline-block;
+                margin-top: 6px;
+                background: #0e2533;
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 2px 8px;
+                font-size: 0.7rem;
+                color: var(--muted);
+            }
+
+            .location-wrap {
+                text-align: right;
+            }
+            .city {
+                font-size: 0.92rem;
+                font-weight: 600;
+                white-space: nowrap;
+            }
+            .date {
+                font-size: 0.78rem;
+                color: var(--muted);
+                margin-top: 3px;
+                white-space: nowrap;
+            }
+
+            /* ── Final tagline ── */
+            .final-tagline {
+                margin-top: 20px;
+                background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
+                border: 1px solid #10b98144;
+                border-radius: var(--radius);
+                padding: 20px 24px;
+                display: flex;
+                align-items: center;
+                gap: 14px;
+            }
+            .final-tagline .trophy {
+                font-size: 2rem;
+            }
+            .final-tagline .text strong {
+                font-size: 1.05rem;
+            }
+            .final-tagline .text p {
+                font-size: 0.85rem;
+                color: #6ee7b7;
+                margin-top: 4px;
+            }
+
+            /* ── Simplification hint ── */
+            .simplify-hint {
+                margin-top: 14px;
+                padding: 10px 16px;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                font-size: 0.8rem;
+                color: var(--muted);
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .simplify-hint .icon {
+                font-size: 0.95rem;
+            }
+            .simplify-hint a {
+                color: var(--accent);
+                text-decoration: none;
+                font-weight: 600;
+                margin-left: auto;
+            }
+            .simplify-hint a:hover {
+                text-decoration: underline;
+            }
+            .view-toggle {
+                display: inline-flex;
+                background: #0e2533;
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 2px;
+                margin-left: auto;
+                gap: 2px;
+            }
+            .view-toggle button {
+                background: none;
+                border: none;
+                padding: 4px 12px;
+                font-size: 0.78rem;
+                color: var(--muted);
+                border-radius: 999px;
+                cursor: pointer;
+                font-weight: 500;
+            }
+            .view-toggle button.active {
+                background: var(--accent);
+                color: #0a1622;
+                font-weight: 700;
+            }
+            .view-toggle button:hover:not(.active) {
+                color: var(--text);
+            }
+
+            /* ── Loading / error ── */
+            .state-msg {
+                text-align: center;
+                padding: 60px 20px;
+                color: var(--muted);
+            }
+            .state-msg .icon {
+                font-size: 3rem;
+                margin-bottom: 12px;
+            }
+            .state-msg h3 {
+                font-size: 1.1rem;
+                font-weight: 600;
+                color: var(--text);
+            }
+            .state-msg p {
+                font-size: 0.88rem;
+                margin-top: 6px;
+            }
+
+            .spinner {
+                width: 36px;
+                height: 36px;
+                border: 3px solid var(--border);
+                border-top-color: var(--accent);
+                border-radius: 50%;
+                animation: spin 0.7s linear infinite;
+                margin: 0 auto 16px;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+
+            /* ── Share bar ── */
+            .share-bar {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin-top: 28px;
+                padding: 14px 18px;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+            }
+            .share-url {
+                flex: 1;
+                background: var(--bg);
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                color: var(--muted);
+                font-size: 0.82rem;
+                padding: 8px 12px;
+                font-family: monospace;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .btn-copy {
+                background: var(--surface2);
+                color: var(--text);
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                font-size: 0.82rem;
+                padding: 8px 14px;
+                cursor: pointer;
+                white-space: nowrap;
+                transition: background 0.2s;
+            }
+            .btn-copy:hover {
+                background: var(--accent);
+                border-color: var(--accent);
+            }
+            .btn-copy.copied {
+                background: var(--green);
+                border-color: var(--green);
+                color: #fff;
+            }
+
+            /* ── Responsive ── */
+            @media (max-width: 600px) {
+                header {
+                    padding: 16px 18px;
+                }
+                main {
+                    margin: 24px auto;
+                }
+                .round-card {
+                    grid-template-columns: 70px 1fr;
+                }
+                .location-wrap {
+                    display: none;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <div class="logo">⚽</div>
+            <div>
+                <h1>2026 World Cup Path Explorer</h1>
+                <p>Pick your team — see the road to the Final</p>
+            </div>
+        </header>
+
+        <main>
+            <!-- Search -->
+            <div class="search-wrap">
+                <select class="team-select" id="teamSelect">
+                    <option value="">Choose a team…</option>
+                </select>
+                <button class="btn" id="goBtn" onclick="loadPath()">
+                    Explore →
+                </button>
+            </div>
+
+            <!-- Result area -->
+            <div id="result"></div>
+        </main>
+
+        <script>
+            const STAGE_META = {
+                "Round of 32": { emoji: "⚔️", short: "R32", cls: "r32" },
+                "Round of 16": { emoji: "🔥", short: "R16", cls: "r16" },
+                "Quarter-final": { emoji: "💥", short: "QF", cls: "qf" },
+                "Semi-final": { emoji: "⚡", short: "SF", cls: "sf" },
+                Final: { emoji: "🏆", short: "FINAL", cls: "final" },
+            };
+
+            let allTeams = [];
+
+            // ── Boot ─────────────────────────────────────────────────────────────────────────
+            async function boot() {
+                // Preload the FIFA rankings so we can show rank numbers on chips.
+                await loadRankings();
+
+                try {
+                    const res = await fetch("/api/teams");
+                    const data = await res.json();
+                    const sel = document.getElementById("teamSelect");
+
+                    allTeams = [];
+                    data.groups.forEach((g) => {
+                        const grp = document.createElement("optgroup");
+                        grp.label = `Group ${g.group}`;
+                        g.teams.forEach((t) => {
+                            allTeams.push(t);
+                            const opt = document.createElement("option");
+                            opt.value = t.name;
+                            opt.textContent = `${t.flag} ${t.name}`;
+                            grp.appendChild(opt);
+                        });
+                        sel.appendChild(grp);
+                    });
+
+                    // Pre-select team from URL ?team=...
+                    const params = new URLSearchParams(window.location.search);
+                    const urlTeam = params.get("team");
+                    if (urlTeam) {
+                        sel.value = urlTeam;
+                        loadPath();
+                    }
+                } catch (e) {
+                    console.error("Failed to load teams", e);
+                }
+            }
+
+            // ── Load path ───────────────────────────────────────────────────────────────
+            async function loadPath() {
+                const team = document.getElementById("teamSelect").value;
+                if (!team) return;
+
+                // Update URL without reload
+                const url = new URL(window.location);
+                url.searchParams.set("team", team);
+                window.history.pushState({}, "", url);
+
+                showLoading();
+
+                // Honour ?view=full to opt into the full opponent list.
+                // The legacy ?full=1 still works as an alias.
+                const params = new URLSearchParams(window.location.search);
+                let view = params.get("view");
+                if (!view) {
+                    view = params.get("full") === "1" ? "full" : "top";
+                }
+
+                try {
+                    const res = await fetch(
+                        `/api/path?team=${encodeURIComponent(team)}&view=${view}`,
+                    );
+                    const data = await res.json();
+
+                    if (data.error) {
+                        showError(data.error);
+                        return;
+                    }
+
+                    renderPath(data);
+                } catch (e) {
+                    showError("Could not load path. Is the server running?");
+                }
+            }
+
+            // ── Render ────────────────────────────────────────────────────────────────────
+            function renderPath(data) {
+                const posLabel =
+                    ["", "1st", "2nd", "3rd", "4th"][data.current_position] ||
+                    `${data.current_position}th`;
+                const finalRound = data.rounds[data.rounds.length - 1];
+
+                let html = `
+    <div class="team-header">
+      <div class="team-flag">${data.flag}</div>
+      <div class="team-info">
+        <h2>${data.team}</h2>
+        <div class="sub">Seed ${data.seed} &nbsp;·&nbsp; Group ${data.group}</div>
+        <div class="badge">${posLabel} in Group ${data.group}</div>
+      </div>
+    </div>
+
+    <div class="path-label">Knockout Stage Path</div>
+    <div class="rounds">
+  `;
+
+                data.rounds.forEach((round) => {
+                    const meta = STAGE_META[round.stage] || {
+                        emoji: "🏟️",
+                        short: round.stage,
+                        cls: "r32",
+                    };
+                    const oppHtml = renderOpponent(
+                        round.opponent,
+                        data.team,
+                        data.view === "full",
+                    );
+
+                    html += `
+      <div class="round-card ${meta.cls}">
+        <div class="stage-badge">
+          <span class="stage-emoji">${meta.emoji}</span>
+          <span class="stage-name">${meta.short}</span>
+        </div>
+        <div class="opponent-wrap">
+          <div class="vs-label">vs</div>
+          ${oppHtml}
+        </div>
+        <div class="location-wrap">
+          <div class="city">${round.city}</div>
+          <div class="date">${round.date}</div>
+        </div>
+      </div>
+    `;
+                });
+
+                html += `</div>`;
+
+                // View toggle: show the top-FIFA-ranked opponent per round, or
+                // the full "X or Y or Z" list. "Top" is the new default.
+                const isFull = data.view === "full";
+                html += `
+      <div class="simplify-hint">
+        <span class="icon">ℹ️</span>
+        <span>${
+            isFull
+                ? "Showing all possible opponents per round."
+                : "Showing the top-FIFA-ranked opponent per round. Switch to Full to see every possibility."
+        }</span>
+        <div class="view-toggle">
+          <button type="button" class="${isFull ? "" : "active"}" onclick="setView('top')">Top-rank</button>
+          <button type="button" class="${isFull ? "active" : ""}" onclick="setView('full')">Full</button>
+        </div>
+      </div>
+    `;
+
+                // Final tagline
+                if (finalRound) {
+                    const oppSummary =
+                        finalRound.opponent.type === "certain"
+                            ? finalRound.opponent.label.replace(/<[^>]+>/g, "")
+                            : (finalRound.opponent.options || [])
+                                  .slice(0, 2)
+                                  .map((o) =>
+                                      o === "__SELF__" ? data.team : o,
+                                  )
+                                  .join(" or ");
+                    const clean = oppSummary.split("  (")[0].trim();
+                    html += `
+      <div class="final-tagline">
+        <div class="trophy">🏆</div>
+        <div class="text">
+          <strong>Best case: ${data.flag} ${data.team} in the World Cup Final</strong>
+          <p>New York / New Jersey &nbsp;·&nbsp; July 19, 2026 &nbsp;·&nbsp; Potential opponent: ${clean}</p>
+        </div>
+      </div>
+    `;
+                }
+
+                // Share bar
+                const shareUrl = window.location.href;
+                html += `
+    <div class="share-bar">
+      <span style="font-size:0.82rem;color:var(--muted);white-space:nowrap">🔗 Share:</span>
+      <div class="share-url" id="shareUrl">${shareUrl}</div>
+      <button class="btn-copy" id="copyBtn" onclick="copyLink()">Copy link</button>
+    </div>
+  `;
+
+                document.getElementById("result").innerHTML = html;
+            }
+
+            // Lookup for FIFA ranking numbers, fetched once per page load.
+            let rankingMap = {};
+            async function loadRankings() {
+                try {
+                    const r = await fetch("/api/rankings");
+                    if (r.ok) rankingMap = await r.json();
+                } catch (e) {
+                    rankingMap = {};
+                }
+            }
+
+            // ── Render a single round's opponent block ─────────────────────────────────────
+            // Renders:
+            //   - the big "default" name (top FIFA rank)
+            //   - a "N opponents" count chip
+            //   - either: an "X or Y or Z..." list (view=full), or a "▾ show all" toggle
+            //     (view=top)
+            function renderOpponent(opp, userTeam, isFull) {
+                const options = (opp.options || []).slice();
+                const defaultName = opp.default;
+                const count = options.length;
+                const isCertain = count <= 1;
+
+                const escape = (s) =>
+                    String(s).replace(
+                        /[&<>"']/g,
+                        (c) =>
+                            ({
+                                "&": "&amp;",
+                                "<": "&lt;",
+                                ">": "&gt;",
+                                '"': "&quot;",
+                                "'": "&#39;",
+                            })[c],
+                    );
+
+                // Build the chips. `__SELF__` means "the user themselves".
+                const chipHtml = options
+                    .map((name) => {
+                        if (name === "__SELF__") {
+                            return `<span class="opt-chip self">(you)</span>`;
+                        }
+                        const isDefault = name === defaultName;
+                        const rank = rankingMap[name];
+                        const rankHtml =
+                            rank != null
+                                ? `<span class="opt-rank">#${rank}</span>`
+                                : "";
+                        return `<span class="opt-chip ${isDefault ? "default" : ""}">${escape(name)}${rankHtml}</span>`;
+                    })
+                    .join("");
+
+                // Top-line: the default name.
+                const topLine =
+                    defaultName === "__SELF__"
+                        ? `<div class="opponent-name self">(you, if you keep winning)</div>`
+                        : isCertain
+                          ? `<div class="opponent-name">${escape(defaultName)}</div>`
+                          : `<div class="opponent-name">${escape(defaultName)} <span style="color:var(--muted);font-weight:400;font-size:0.85rem">— top of ${count} possible</span></div>`;
+
+                // Count chip.
+                const countChip =
+                    count > 1
+                        ? `<span class="count-chip">${count} possible opponents</span>`
+                        : "";
+
+                // Options: hidden in `view=top`, shown in `view=full`.
+                const optionsBlock =
+                    count > 1
+                        ? `<div class="opponent-options ${isFull ? "" : "hidden"}" data-opp-options>${chipHtml}</div>`
+                        : "";
+
+                return `
+      ${topLine}
+      ${countChip}
+      ${optionsBlock}
+    `;
+            }
+
+            // ── View switching ───────────────────────────────────────────────────────────────
+            // `view=top`  → each round shows just the top-FIFA-ranked opponent.
+            // `view=full` → every round's "X or Y or Z..." list is expanded.
+            function setView(view) {
+                const url = new URL(window.location);
+                url.searchParams.set("view", view);
+                url.searchParams.delete("full"); // clean up legacy alias
+                window.history.pushState({}, "", url);
+                loadPath();
+            }
+
+            // ── States ────────────────────────────────────────────────────────────────────
+            function showLoading() {
+                document.getElementById("result").innerHTML = `
+    <div class="state-msg">
+      <div class="spinner"></div>
+      <h3>Loading path…</h3>
+    </div>
+  `;
+            }
+
+            function showError(msg) {
+                document.getElementById("result").innerHTML = `
+    <div class="state-msg">
+      <div class="icon">⚠️</div>
+      <h3>Something went wrong</h3>
+      <p>${msg}</p>
+    </div>
+  `;
+            }
+
+            // ── Copy link ─────────────────────────────────────────────────────────────────
+            function copyLink() {
+                navigator.clipboard.writeText(window.location.href).then(() => {
+                    const btn = document.getElementById("copyBtn");
+                    btn.textContent = "Copied ✓";
+                    btn.classList.add("copied");
+                    setTimeout(() => {
+                        btn.textContent = "Copy link";
+                        btn.classList.remove("copied");
+                    }, 2000);
+                });
+            }
+
+            // ── Keyboard shortcut ─────────────────────────────────────────────────────────
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") loadPath();
+            });
+
+            boot();
+        </script>
+    </body>
+</html>
