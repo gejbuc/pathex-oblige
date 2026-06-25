@@ -1,3 +1,4 @@
 # Documentation (keep local)
+.env
 *.md
 !README.md
