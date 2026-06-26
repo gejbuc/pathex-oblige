@@ -136,7 +136,10 @@ def parse_scoreboard(raw: dict) -> Dict[int, MatchResult]:
     results: Dict[int, MatchResult] = {}
     try:
         for event in raw.get("events", []):
-            if event.get("status", {}).get("type", {}).get("name") != "STATUS_FINAL":
+            if (
+                event.get("status", {}).get("type", {}).get("name")
+                != "STATUS_FULL_TIME"
+            ):
                 continue
             competitions = event.get("competitions", [{}])
             if not competitions:
