@@ -79,10 +79,16 @@ def parse_standings(raw: dict) -> Tuple[Dict[str, List[str]], Dict[str, TeamStan
             entries = group_node.get("standings", {}).get(
                 "entries", []
             ) or group_node.get("entries", [])
-            entries = sorted(
-                entries,
-                key=lambda e: (e.get("stats") or [{}])[0].get("rank", 99),
-            )
+
+            def _entry_rank(e):
+                # ESPN puts the rank inside the entry's stats array, NOT as a
+                # top-level field. Find the stat where name == "rank".
+                for s in e.get("stats") or []:
+                    if s.get("name") == "rank" and s.get("value") is not None:
+                        return int(s["value"])
+                return 99
+
+            entries = sorted(entries, key=_entry_rank)
 
             for entry in entries:
                 team_node = entry.get("team", {})
