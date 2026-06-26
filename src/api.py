@@ -95,6 +95,7 @@ def api_teams() -> JSONResponse:
                 info.update({"played": s.played, "points": s.points,
                               "goal_difference": s.goal_difference,
                               "goals_for": s.goals_for, "goals_against": s.goals_against})
+            info["eliminated"] = not engine.is_team_alive(t, st)
             detail.append(info)
         groups.append({"group": grp, "teams": detail})
     return JSONResponse({
