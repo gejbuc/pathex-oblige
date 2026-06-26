@@ -197,6 +197,9 @@ def main() -> None:
                 f"  ✓ Snapshot {state.snapshot_id} written ({len(state.results)} results)\n"
             )
             engine = FIFA2026BracketEngine(state)
+            r32_count = engine.refresh_r32_overrides()
+            if r32_count:
+                print(f"  ✓ Loaded {r32_count} R32 fixtures from ESPN\n")
         except FetchError as exc:
             print(f"  ✗ Fetch failed: {exc}")
             print("  Using last known state from DB.\n")

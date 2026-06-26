@@ -20,9 +20,12 @@ Pure-function methods:
 from __future__ import annotations
 
 import json
+import logging
 from itertools import combinations
 from pathlib import Path
 from typing import Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from flags import get_flag
 from labels import (
@@ -125,6 +128,10 @@ class FIFA2026BracketEngine:
             for s1, s2 in [m["slots"]]
             if s1.startswith("3_") or s2.startswith("3_")
         }
+        # ESPN R32 overrides fetched from scoreboard; keyed by FIFA match id (73-88).
+        # Populated by refresh_r32_overrides(); falls back to schedule.py fields
+        # when a match has no override entry.
+        self.r32_overrides: Dict[int, Dict] = {}
 
     def _rebuild_lookups(self) -> None:
         self.team_to_seed: Dict[str, str] = {}
@@ -169,6 +176,40 @@ class FIFA2026BracketEngine:
             (mid for mid, m in self.matches_2026.items() if winner_slot in m["slots"]),
             None,
         )
+
+    def match_info(self, mid: int) -> Dict:
+        """Return match metadata for `mid`, overlaying ESPN R32 overrides.
+
+        The base info comes from schedule.py. For R32 matches (73-88) where
+        ESPN has published an override (date, venue, or slots), the override
+        wins. Other fields fall through.
+        """
+        info = dict(self.matches_2026[mid])
+        info["source"] = "hardcoded"
+        if 73 <= mid <= 88 and mid in self.r32_overrides:
+            ov = self.r32_overrides[mid]
+            for k in ("slots", "date", "venue"):
+                if ov.get(k):
+                    info[k] = ov[k]
+            info["source"] = "espn"
+        return info
+
+    def refresh_r32_overrides(self) -> int:
+        """Fetch live R32 fixtures from ESPN and store as overrides.
+
+        Returns the number of matches successfully overridden. Network or
+        parse errors are caught and logged; on failure the existing overrides
+        are left untouched.
+        """
+        from r32_source import fetch_r32_overrides
+
+        try:
+            overrides = fetch_r32_overrides(self.group_standings)
+        except Exception as exc:
+            logger.warning("R32 override fetch failed: %s", exc)
+            return len(self.r32_overrides)
+        self.r32_overrides = overrides
+        return len(overrides)
 
     # ── Opponent enumeration + default (delegates to labels.py) ─────────────
 

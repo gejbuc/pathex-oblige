@@ -123,10 +123,12 @@ def api_refresh() -> JSONResponse:
     engine = get_engine()
     engine.state = state
     engine._rebuild_lookups()
+    r32_count = engine.refresh_r32_overrides()
     return JSONResponse({
         "ok": True, "snapshot_id": state.snapshot_id, "source": state.source,
         "data_age_display": state.age_display(),
         "groups_loaded": len(state.groups), "results_loaded": len(state.results),
+        "r32_overrides": r32_count,
     })
 
 

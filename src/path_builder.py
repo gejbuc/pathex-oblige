@@ -134,7 +134,7 @@ def _build_rounds(
         if match_id is None:
             break
 
-        match = engine.matches_2026[match_id]
+        match = engine.match_info(match_id)
         stage = match.get("stage", "")
         s1, s2 = match["slots"]
 
@@ -165,9 +165,11 @@ def _build_rounds(
             {
                 "stage": stage,
                 "match_id": match_id,
-                "city": match["city"],
+                "city": match.get("city", ""),
+                "venue": match.get("venue", ""),
                 "date": match["date"],
                 "region": match["region"],
+                "source": match.get("source", "hardcoded"),
                 "opponent": {
                     "type": "certain" if len(options) == 1 else "either",
                     "options": sanitized,
