@@ -1,110 +1,31 @@
 {
-  "_source": "ESPN public standings API (site.api.espn.com) — no key required",
-  "_last_updated": "2026-06-24",
+  "_comment": "Pre-tournament draw snapshot — official FIFA draw, Dec 5 2025. Treated as authoritative for group composition. Live standings + match results live in data/tournament.db once the tournament starts.",
   "groups": {
-    "A": [
-      "Mexico",
-      "Korea Republic",
-      "Czech Republic",
-      "South Africa"
-    ],
-    "B": [
-      "Canada",
-      "Switzerland",
-      "Bosnia and Herzegovina",
-      "Qatar"
-    ],
-    "C": [
-      "Brazil",
-      "Morocco",
-      "Scotland",
-      "Haiti"
-    ],
-    "D": [
-      "USA",
-      "Australia",
-      "Paraguay",
-      "Türkiye"
-    ],
-    "E": [
-      "Germany",
-      "Côte d'Ivoire",
-      "Ecuador",
-      "Curaçao"
-    ],
-    "F": [
-      "Netherlands",
-      "Japan",
-      "Sweden",
-      "Tunisia"
-    ],
-    "G": [
-      "Egypt",
-      "IR Iran",
-      "Belgium",
-      "New Zealand"
-    ],
-    "H": [
-      "Spain",
-      "Uruguay",
-      "Cape Verde",
-      "Saudi Arabia"
-    ],
-    "I": [
-      "France",
-      "Norway",
-      "Senegal",
-      "Iraq"
-    ],
-    "J": [
-      "Argentina",
-      "Austria",
-      "Algeria",
-      "Jordan"
-    ],
-    "K": [
-      "Colombia",
-      "Portugal",
-      "DR Congo",
-      "Uzbekistan"
-    ],
-    "L": [
-      "England",
-      "Ghana",
-      "Croatia",
-      "Panama"
-    ]
+    "A": ["Mexico", "Korea Republic", "Czech Republic", "South Africa"],
+    "B": ["Canada", "Switzerland", "Bosnia and Herzegovina", "Qatar"],
+    "C": ["Brazil", "Morocco", "Scotland", "Haiti"],
+    "D": ["USA", "Australia", "Paraguay", "Türkiye"],
+    "E": ["Germany", "Côte d'Ivoire", "Ecuador", "Curaçao"],
+    "F": ["Netherlands", "Japan", "Sweden", "Tunisia"],
+    "G": ["Egypt", "IR Iran", "Belgium", "New Zealand"],
+    "H": ["Spain", "Uruguay", "Cape Verde", "Saudi Arabia"],
+    "I": ["France", "Norway", "Senegal", "Iraq"],
+    "J": ["Argentina", "Austria", "Algeria", "Jordan"],
+    "K": ["Colombia", "Portugal", "DR Congo", "Uzbekistan"],
+    "L": ["England", "Ghana", "Croatia", "Panama"]
   },
   "team_aliases": {
-    "USA": [
-      "United States",
-      "United States of America",
-      "US"
-    ],
-    "Korea Republic": [
-      "South Korea"
-    ],
-    "Czech Republic": [
-      "Czechia"
-    ],
+    "USA": ["United States", "United States of America", "US"],
+    "Korea Republic": ["South Korea"],
+    "Czech Republic": ["Czechia"],
     "Bosnia and Herzegovina": [
       "Bosnia-Herzegovina",
       "Bosnia & Herzegovina",
       "Bosnia"
     ],
-    "Côte d'Ivoire": [
-      "Ivory Coast"
-    ],
-    "IR Iran": [
-      "Iran"
-    ],
-    "Türkiye": [
-      "Turkey"
-    ],
-    "DR Congo": [
-      "Democratic Republic of Congo",
-      "Congo DR",
-      "DRC"
-    ]
+    "Côte d'Ivoire": ["Ivory Coast"],
+    "IR Iran": ["Iran"],
+    "Türkiye": ["Turkey"],
+    "DR Congo": ["Democratic Republic of Congo", "Congo DR", "DRC"]
   }
 }
