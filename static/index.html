@@ -133,6 +133,13 @@
                 background: var(--surface);
             }
 
+            /* ── Dropdown hint (e.g. "N teams eliminated") ── */
+            .dropdown-hint {
+                margin: -28px 4px 24px;
+                font-size: 0.78rem;
+                color: var(--muted);
+            }
+
             /* ── Empty-state for team dropdown ── */
             .empty-state {
                 margin: 24px 0;
@@ -663,10 +670,19 @@
                     }
 
                     allTeams = [];
+                    let hiddenCount = 0;
                     data.groups.forEach((g) => {
                         const grp = document.createElement("optgroup");
                         grp.label = `Group ${g.group}`;
                         g.teams.forEach((t) => {
+                            // Skip teams already eliminated so the dropdown
+                            // only offers valid choices. (The API still
+                            // returns them with `eliminated: true` so users
+                            // could see full standings elsewhere.)
+                            if (t.eliminated) {
+                                hiddenCount += 1;
+                                return;
+                            }
                             allTeams.push(t);
                             const opt = document.createElement("option");
                             opt.value = t.name;
@@ -675,6 +691,13 @@
                         });
                         sel.appendChild(grp);
                     });
+                    // Surface how many teams are hidden, when relevant.
+                    if (hiddenCount > 0) {
+                        const hint = document.createElement("div");
+                        hint.className = "dropdown-hint";
+                        hint.textContent = `${hiddenCount} team${hiddenCount === 1 ? "" : "s"} already eliminated — hidden from this list.`;
+                        sel.parentNode.insertBefore(hint, sel.nextSibling);
+                    }
 
                     // Pre-select team from URL ?team=...
                     const params = new URLSearchParams(window.location.search);
@@ -781,15 +804,23 @@
                 [...sel.querySelectorAll("optgroup")].forEach((g) =>
                     g.remove(),
                 );
+                // Drop the previous hidden-count hint; we'll re-add if needed.
+                const oldHint = document.querySelector(".dropdown-hint");
+                if (oldHint) oldHint.remove();
                 try {
                     const res = await fetch("/api/teams");
                     const data = await res.json();
                     if (!data.groups) return;
                     allTeams = [];
+                    let hiddenCount = 0;
                     data.groups.forEach((g) => {
                         const grp = document.createElement("optgroup");
                         grp.label = `Group ${g.group}`;
                         g.teams.forEach((t) => {
+                            if (t.eliminated) {
+                                hiddenCount += 1;
+                                return;
+                            }
                             allTeams.push(t);
                             const opt = document.createElement("option");
                             opt.value = t.name;
@@ -798,6 +829,12 @@
                         });
                         sel.appendChild(grp);
                     });
+                    if (hiddenCount > 0) {
+                        const hint = document.createElement("div");
+                        hint.className = "dropdown-hint";
+                        hint.textContent = `${hiddenCount} team${hiddenCount === 1 ? "" : "s"} already eliminated — hidden from this list.`;
+                        sel.parentNode.insertBefore(hint, sel.nextSibling);
+                    }
                     if (prev) sel.value = prev;
                 } catch (e) {
                     console.error("reloadTeams failed", e);
