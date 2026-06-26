@@ -19,7 +19,22 @@ from schedule import load_fixed_matches
 
 @pytest.fixture(scope="module")
 def engine() -> FIFA2026BracketEngine:
-    return FIFA2026BracketEngine()
+    """Engine loaded from the pre-tournament draw snapshot.
+
+    We construct it explicitly from data/teams.json so the test is independent
+    of whatever live data happens to be in data/tournament.db.
+    """
+    from pathlib import Path
+
+    from db import bootstrap_state
+
+    project_root = Path(__file__).parent.parent
+    test_db = project_root / "data" / "_test_engine_bootstrap.db"
+    state = bootstrap_state(
+        teams_json_path=project_root / "data" / "teams.json",
+        db_path=test_db,
+    )
+    return FIFA2026BracketEngine(state=state)
 
 
 # ── Seed resolution ────────────────────────────────────────────────────────────
