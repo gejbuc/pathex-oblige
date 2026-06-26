@@ -18,7 +18,6 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import date
 from pathlib import Path
 
 _RANKINGS_URL = "https://inside.fifa.com/fifa-world-ranking/men"
@@ -128,13 +127,8 @@ def main() -> int:
         return 1
 
     normalized = {_normalize(n): r for n, r in raw.items()}
-    payload = {
-        "_source": _RANKINGS_URL,
-        "_last_updated": date.today().isoformat(),
-        "_note": "Lower = stronger. Refresh with: python scripts/fetch_rankings.py",
-        **normalized,
-    }
-    _OUT.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    sorted_rankings = dict(sorted(normalized.items(), key=lambda kv: kv[1]))
+    _OUT.write_text(json.dumps(sorted_rankings, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"  ✓ Wrote {len(normalized)} teams to {_OUT}")
     return 0
 
