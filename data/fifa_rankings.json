@@ -1,7 +1,4 @@
 {
-  "_source": "FIFA Men's World Ranking — snapshot from inside.fifa.com/fifa-world-ranking/men",
-  "_last_updated": "2026-06-24",
-  "_note": "Hand-curated baseline for the 48 qualified teams. Lower = stronger. Refresh with: python scripts/fetch_rankings.py",
   "Argentina": 1,
   "France": 2,
   "Spain": 3,
