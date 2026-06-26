@@ -56,6 +56,104 @@
                 margin-top: 2px;
             }
 
+            /* ── Data freshness strip (header) ── */
+            header .data-strip {
+                margin-left: auto;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-end;
+                gap: 6px;
+                font-size: 0.78rem;
+                color: var(--muted);
+            }
+            .data-strip .chips {
+                display: flex;
+                gap: 6px;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+            }
+            .chip {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 99px;
+                padding: 3px 10px;
+                font-size: 0.72rem;
+                font-weight: 600;
+                letter-spacing: 0.02em;
+                color: var(--text);
+                white-space: nowrap;
+            }
+            .chip.live {
+                color: var(--green);
+                border-color: rgba(16, 185, 129, 0.4);
+            }
+            .chip.stale {
+                color: var(--accent2);
+                border-color: rgba(245, 158, 11, 0.4);
+            }
+            .chip.draw {
+                color: var(--muted);
+            }
+            .data-strip .meta-line {
+                font-size: 0.72rem;
+                color: var(--muted);
+            }
+            .data-strip .refresh-btn {
+                background: transparent;
+                border: 1px solid var(--border);
+                color: var(--text);
+                border-radius: 99px;
+                padding: 4px 12px;
+                font-size: 0.72rem;
+                font-weight: 600;
+                cursor: pointer;
+                transition:
+                    border-color 0.15s,
+                    background 0.15s;
+            }
+            .data-strip .refresh-btn:hover {
+                border-color: var(--accent);
+                background: rgba(59, 130, 246, 0.08);
+            }
+            .data-strip .refresh-btn:disabled {
+                opacity: 0.5;
+                cursor: wait;
+            }
+
+            /* ── Inline path-freshness chip (under team header) ── */
+            .path-meta {
+                margin-top: 18px;
+                display: flex;
+                gap: 8px;
+                flex-wrap: wrap;
+                font-size: 0.75rem;
+                color: var(--muted);
+            }
+            .path-meta .chip {
+                background: var(--surface);
+            }
+
+            /* ── Empty-state for team dropdown ── */
+            .empty-state {
+                margin: 24px 0;
+                padding: 20px 24px;
+                background: var(--surface);
+                border: 1px dashed var(--border);
+                border-radius: var(--radius);
+                color: var(--muted);
+                font-size: 0.95rem;
+                line-height: 1.5;
+            }
+            .empty-state strong {
+                color: var(--text);
+            }
+            .empty-state code {
+                background: var(--surface2);
+                padding: 1px 6px;
+                border-radius: 4px;
+                font-size: 0.85rem;
+            }
+
             /* ── Layout ── */
             main {
                 max-width: 900px;
@@ -500,6 +598,19 @@
                 <h1>2026 World Cup Path Explorer</h1>
                 <p>Pick your team — see the road to the Final</p>
             </div>
+            <div class="data-strip" id="dataStrip">
+                <div class="chips" id="dataChips">
+                    <span class="chip draw">Loading…</span>
+                </div>
+                <button
+                    class="refresh-btn"
+                    id="refreshBtn"
+                    onclick="refreshData()"
+                >
+                    ↻ Refresh data
+                </button>
+                <div class="meta-line" id="dataMeta"></div>
+            </div>
         </header>
 
         <main>
@@ -532,11 +643,24 @@
             async function boot() {
                 // Preload the FIFA rankings so we can show rank numbers on chips.
                 await loadRankings();
+                // Populate the freshness strip from /api/staleness.
+                await loadStaleness();
 
+                const resultEl = document.getElementById("result");
                 try {
                     const res = await fetch("/api/teams");
                     const data = await res.json();
                     const sel = document.getElementById("teamSelect");
+
+                    if (!data.groups || data.groups.length === 0) {
+                        resultEl.innerHTML = `
+                          <div class="empty-state">
+                            <strong>No tournament data loaded yet.</strong><br>
+                            Run <code>python src/cli.py &lt;team&gt; --refresh</code>
+                            or click <em>↻ Refresh data</em> above to fetch live standings.
+                          </div>`;
+                        return;
+                    }
 
                     allTeams = [];
                     data.groups.forEach((g) => {
@@ -561,6 +685,122 @@
                     }
                 } catch (e) {
                     console.error("Failed to load teams", e);
+                    resultEl.innerHTML = `
+                        <div class="empty-state">
+                          <strong>Could not reach the server.</strong><br>
+                          Is <code>uvicorn src.api:app --port 8000</code> running?
+                        </div>`;
+                }
+            }
+
+            // ── Staleness strip ─────────────────────────────────────────────────────────
+            async function loadStaleness() {
+                const chipsEl = document.getElementById("dataChips");
+                const metaEl = document.getElementById("dataMeta");
+                try {
+                    const r = await fetch("/api/staleness");
+                    if (!r.ok) throw new Error("staleness " + r.status);
+                    const s = await r.json();
+
+                    const source = (s.source || "unknown").toLowerCase();
+                    const isDraw = source === "bootstrap" || source === "draw";
+                    const sourceClass = isDraw ? "draw" : "live";
+                    const sourceLabel = isDraw
+                        ? "📋 Draw snapshot"
+                        : "🟢 Live ESPN";
+
+                    const resultsChip = Number.isFinite(s.results_count)
+                        ? `<span class="chip">${s.results_count} result${s.results_count === 1 ? "" : "s"}</span>`
+                        : "";
+                    const wildcardsChip = Number.isFinite(
+                        s.wildcard_combos_remaining,
+                    )
+                        ? `<span class="chip">${s.wildcard_combos_remaining} wildcard combos</span>`
+                        : "";
+
+                    chipsEl.innerHTML =
+                        `<span class="chip ${sourceClass}">${sourceLabel}</span>` +
+                        `<span class="chip">${s.age_display || "—"}</span>` +
+                        resultsChip +
+                        wildcardsChip;
+
+                    const parts = [];
+                    if (Number.isFinite(s.snapshot_id))
+                        parts.push(`#${s.snapshot_id}`);
+                    if (s.fetched_at) {
+                        try {
+                            const when = new Date(s.fetched_at);
+                            parts.push(when.toLocaleTimeString());
+                        } catch (_) {
+                            parts.push(s.fetched_at);
+                        }
+                    }
+                    metaEl.textContent = parts.join(" · ");
+                } catch (e) {
+                    chipsEl.innerHTML = `<span class="chip stale">⚠ Stale</span>`;
+                    metaEl.textContent = "Server not responding";
+                }
+            }
+
+            // ── Manual refresh ───────────────────────────────────────────────────────────
+            async function refreshData() {
+                const btn = document.getElementById("refreshBtn");
+                const original = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = "⏳ Refreshing…";
+                try {
+                    const r = await fetch("/api/refresh");
+                    if (!r.ok) {
+                        const body = await r.json().catch(() => ({}));
+                        throw new Error(
+                            body.error || "refresh failed (" + r.status + ")",
+                        );
+                    }
+                    // Refresh teams dropdown + staleness strip, then re-render the current path.
+                    await loadStaleness();
+                    await reloadTeams();
+                    const team = document.getElementById("teamSelect").value;
+                    if (team) await loadPath();
+                } catch (e) {
+                    alert(
+                        "Could not refresh live data: " +
+                            e.message +
+                            "\n\nThe server still has the last known snapshot.",
+                    );
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = original;
+                }
+            }
+
+            async function reloadTeams() {
+                // Re-fetch /api/teams and rebuild the dropdown, preserving the selection.
+                const sel = document.getElementById("teamSelect");
+                const prev = sel.value;
+                // Remove existing <optgroup> children (keep the placeholder).
+                [...sel.querySelectorAll("optgroup")].forEach((g) =>
+                    g.remove(),
+                );
+                try {
+                    const res = await fetch("/api/teams");
+                    const data = await res.json();
+                    if (!data.groups) return;
+                    allTeams = [];
+                    data.groups.forEach((g) => {
+                        const grp = document.createElement("optgroup");
+                        grp.label = `Group ${g.group}`;
+                        g.teams.forEach((t) => {
+                            allTeams.push(t);
+                            const opt = document.createElement("option");
+                            opt.value = t.name;
+                            opt.textContent = `${t.flag} ${t.name}`;
+                            grp.appendChild(opt);
+                        });
+                        sel.appendChild(grp);
+                    });
+                    if (prev) sel.value = prev;
+                } catch (e) {
+                    console.error("reloadTeams failed", e);
                 }
             }
 
@@ -653,6 +893,32 @@
                 });
 
                 html += `</div>`;
+
+                // Path-meta: data source + freshness for THIS path render.
+                const pathSource = (
+                    data.data_source || "unknown"
+                ).toLowerCase();
+                const isDraw =
+                    pathSource === "bootstrap" || pathSource === "draw";
+                const sourceChip = isDraw
+                    ? `<span class="chip draw">📋 Draw snapshot</span>`
+                    : `<span class="chip live">🟢 Live ESPN</span>`;
+                html += `
+      <div class="path-meta">
+        ${sourceChip}
+        <span class="chip">${data.data_age_display || "—"}</span>
+        ${
+            Number.isFinite(data.wildcard_combos_remaining)
+                ? `<span class="chip">${data.wildcard_combos_remaining} wildcard combos left</span>`
+                : ""
+        }
+        ${
+            Number.isFinite(data.snapshot_id)
+                ? `<span class="chip">snapshot #${data.snapshot_id}</span>`
+                : ""
+        }
+      </div>
+    `;
 
                 // View toggle: show the top-FIFA-ranked opponent per round, or
                 // the full "X or Y or Z" list. "Top" is the new default.
