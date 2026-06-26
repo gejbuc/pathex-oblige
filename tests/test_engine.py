@@ -352,16 +352,18 @@ def test_collapse_full_mode_differs_on_wildcard_match(engine):
     returns the full options list; `view=top` is the new default that
     surfaces the top-FIFA-ranked team as `default`.
     """
-    from api import build_path_data
+    from path_builder import build_path_data
 
     top = build_path_data(
         "Portugal",
         ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"],
+        engine,
         view="top",
     )
     full = build_path_data(
         "Portugal",
         ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"],
+        engine,
         view="full",
     )
     assert top["view"] == "top"
