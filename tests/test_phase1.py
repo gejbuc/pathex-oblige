@@ -895,3 +895,93 @@ class TestParserAcceptsFullTime:
         }
         results = parse_scoreboard(raw)
         assert results == {}
+
+
+# ── Standings: rank field lives inside stats array ───────────────────────────────────────────────
+
+
+class TestStandingsRankParsing:
+    def test_entries_sorted_by_rank_stat_not_array_order(self):
+        """ESPN's standings entries are returned in an order that does NOT
+        match the rank field. The parser must read rank from inside the
+        stats array (where name == 'rank'), not from the array position.
+        """
+        from espn_parser import parse_standings
+
+        # Deliberately wrong array order: rank=1 entry is LAST.
+        raw = {
+            "children": [
+                {
+                    "name": "Group A",
+                    "standings": {
+                        "entries": [
+                            {
+                                "team": {"displayName": "Czechia"},
+                                "stats": [
+                                    {"name": "gamesPlayed", "value": 3},
+                                    {"name": "rank", "value": 4},
+                                    {"name": "points", "value": 1},
+                                ],
+                            },
+                            {
+                                "team": {"displayName": "South Korea"},
+                                "stats": [
+                                    {"name": "gamesPlayed", "value": 3},
+                                    {"name": "rank", "value": 3},
+                                    {"name": "points", "value": 3},
+                                ],
+                            },
+                            {
+                                "team": {"displayName": "South Africa"},
+                                "stats": [
+                                    {"name": "gamesPlayed", "value": 3},
+                                    {"name": "rank", "value": 2},
+                                    {"name": "points", "value": 4},
+                                ],
+                            },
+                            {
+                                "team": {"displayName": "Mexico"},
+                                "stats": [
+                                    {"name": "gamesPlayed", "value": 3},
+                                    {"name": "rank", "value": 1},
+                                    {"name": "points", "value": 9},
+                                ],
+                            },
+                        ]
+                    },
+                }
+            ]
+        }
+        groups, standings = parse_standings(raw)
+        # Group order must be by rank (1..4), not by array position.
+        assert groups["A"] == ["Mexico", "South Africa", "Korea Republic", "Czechia"]
+        assert standings["1A"].name == "Mexico"
+        assert standings["2A"].name == "South Africa"
+        assert standings["3A"].name == "Korea Republic"
+        assert standings["4A"].name == "Czechia"
+
+    def test_missing_rank_stat_falls_back_to_array_order(self):
+        """If no rank stat is present, preserve array order so we don't crash."""
+        from espn_parser import parse_standings
+
+        raw = {
+            "children": [
+                {
+                    "name": "Group A",
+                    "standings": {
+                        "entries": [
+                            {
+                                "team": {"displayName": "Mexico"},
+                                "stats": [{"name": "gamesPlayed", "value": 0}],
+                            },
+                            {
+                                "team": {"displayName": "Brazil"},
+                                "stats": [{"name": "gamesPlayed", "value": 0}],
+                            },
+                        ]
+                    },
+                }
+            ]
+        }
+        groups, _ = parse_standings(raw)
+        assert groups["A"] == ["Mexico", "Brazil"]
