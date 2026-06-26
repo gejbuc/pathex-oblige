@@ -1,5 +1,4 @@
 {
-  "_comment": "Pre-tournament draw snapshot — official FIFA draw, Dec 5 2025. Treated as authoritative for group composition. Live standings + match results live in data/tournament.db once the tournament starts.",
   "groups": {
     "A": ["Mexico", "Korea Republic", "Czech Republic", "South Africa"],
     "B": ["Canada", "Switzerland", "Bosnia and Herzegovina", "Qatar"],
