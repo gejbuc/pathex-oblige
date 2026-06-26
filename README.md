@@ -1,52 +1,60 @@
 # 2026 World Cup Bracket Explorer
 
-Ever wondered: *if Argentina wins their group, what cities do they travel to — and who do they face along the way?* That's exactly what this tool answers.
+Pick any team and see their full road to the final — who they'd face, which city, which date.
 
-Pick any team and it maps out their entire potential knockout stage journey using the real official FIFA 2026 schedule — match dates, host cities, and opponents all included.
+The 2026 World Cup is the first with 48 teams and a new knockout format. For any team, the path through the bracket isn't obvious: it depends on who wins the groups, which eight third-place teams qualify, and how those slots get allocated. This tool answers that question using the real official FIFA schedule.
 
 ---
 
-## Two Ways to Use It
+## Try It
 
-### Web UI
-Start the server and open it in your browser:
-
-```
-uvicorn src.api:app --reload --port 8000
-```
-
-Then visit `http://localhost:8000` — pick a team from the dropdown and explore their path. Shareable links included.
-
-### CLI
-You need Python installed. Then run:
+### In your browser
 
 ```
-python src/cli.py <team>
+uvicorn src.api:app --port 8000
 ```
 
-You can use a team name or a group seed — both work:
+Open `http://localhost:8000`, pick a team from the dropdown, and explore the path. Each round shows the opponent, the city, the date, and a link to the next match.
+
+### In your terminal
+
+```
+python src/cli.py Portugal
+```
+
+Works with a team name (`Portugal`), a group seed (`1A`), or an alias (`Iran`, `USA`):
 
 ```
 python src/cli.py Mexico
-python src/cli.py Portugal
-python src/cli.py 1A
+python src/cli.py 1K
+python src/cli.py USA
 ```
 
-**Simple mode** — shows the full path assuming top seeds win:
-```
-python src/cli.py France
-```
+**Interactive mode** — you pick the winner at each round, and the bracket updates:
 
-**Interactive mode** — you pick the winner at each step:
 ```
 python src/cli.py France --interactive
 ```
 
+**Refresh the data first** — pull the latest live standings and match results before showing the path:
+
+```
+python src/cli.py Mexico --refresh
+```
+
+---
+
+## How It Works
+
+- **Before the tournament** — every team is alive, the 495 possible wildcard allocations are all open, and the path shows the most likely opponent at each round.
+- **Once matches are played** — standings update, teams get eliminated, and the wildcard space collapses. The path automatically reflects this.
+- **At all times** — the response shows how fresh the data is, where it came from, and which teams have been knocked out.
+
+The 495 valid 8-of-12 third-place combinations are precomputed. As group matches finish, the engine reports how many combinations are still in play — once it's small enough, you can see them all.
+
 ---
 
 ## The 2026 Groups
-
-All 48 teams, 12 groups:
 
 | Group | Teams |
 |-------|-------|
@@ -63,113 +71,85 @@ All 48 teams, 12 groups:
 | K | Colombia, Portugal, DR Congo, Uzbekistan |
 | L | England, Ghana, Croatia, Panama |
 
----
-
-## Seeds Explained
-
 Each team gets a seed based on how they finish in their group:
 
-- `1A` = Group A winner = Mexico
-- `2A` = Group A runner-up
-- `3A` = Group A third-place (may or may not qualify for knockouts)
+- `1A` — Group A winner
+- `2A` — Group A runner-up
+- `3A` — Group A third place (only eight of the twelve qualify for the knockouts)
 
-You can use either the seed (`1K`) or the team name (`Portugal`) — the engine handles both.
-
----
-
-## Keeping the Data Fresh
-
-Team and group data lives in `data/teams.json`. To sync it with the latest live standings during the tournament, run:
-
-```
-python scripts/fetch_teams.py
-```
-
-Pulls from the ESPN public standings API — no key required. Falls back to the verified static data if the fetch fails.
-
-The wildcard slot allocations (which 3rd-place team ends up in which R32 match) are precomputed for all 495 valid 8-of-12 combinations and stored in `data/wildcards_2026.json`. Regenerate with:
-
-```
-python scripts/generate_wildcards.py
-```
+You can use either the seed (`1K`) or the team name (`Portugal`) — both work.
 
 ---
 
-## Running the Tests
+## Top vs Full View
 
-The test suite covers the bracket engine, API contract, and error handling. From the project root:
+By default, the web UI shows a simplified path: each round surfaces the highest-ranked possible opponent (by FIFA ranking). The full set of possible opponents is always available — flip the view to see every team that could be there.
+
+As you go deeper, the number of possible opponents grows:
+
+- **Round of 32** — 1 team
+- **Round of 16** — 2 teams
+- **Quarter-final** — 4 teams
+- **Semi-final** — 8 teams
+- **Final** — 16 teams
+
+Use the toggle below the path, or the URL: `?view=top` (default) or `?view=full`.
+
+---
+
+## Where the Data Comes From
+
+Live standings and match results are pulled from ESPN's public API during the tournament. Before kickoff, the data comes from the official Dec 5 2025 draw.
+
+If the live fetch fails, the app tells you — it never silently shows stale data as if it were current. The last successful snapshot is still available, clearly marked as old.
+
+---
+
+## For Developers
+
+Run the tests:
 
 ```
 pytest
 ```
 
-53 tests run in under a second. The wildcard test exercises all 495 valid third-place combinations to guarantee a complete, unique slot allocation for every input.
-
----
-
-## Default vs Full View
-
-The web UI shows a **simplified path** by default: each round's opponent block
-surfaces a single **top-FIFA-ranked** team from the full set of possible
-opponents. The full set is always returned in the response (`opponent.options`),
-so the UI can flip into a **full view** to show every possible team.
-
-The number of possible opponents grows like this as you go deeper into the
-bracket:
-
-- **Round of 32** — 1 team (your concrete R32 opponent)
-- **Round of 16** — 2 teams (one W-slot × two concrete slots)
-- **Quarter-final** — 4 teams (two wildcard slots chain together)
-- **Semi-final** — 8 teams
-- **Final** — 16 teams
-
-The top-rank default uses the official FIFA men's ranking (snapshot in
-`data/fifa_rankings.json`). Refresh it with:
-
-```
-python scripts/fetch_rankings.py
-```
-
-Switch views from the toggle bar below the path, or from the URL:
-`?view=full` (always expand all the option chips) or `?view=top` (the
-default — show just the top-rank pick per round). The legacy `?full=1` is
-still accepted.
-
-API users can pick the view directly:
-
-```
-GET /api/path?team=Portugal&view=full
-GET /api/path?team=Portugal&view=top     # default
-```
-
-The response includes a `view` field, a `wildcards_collapsed` boolean
-(legacy, now equivalent to `view=top`), and a `team_rank` map at
-`/api/rankings` for the chip rank badges.
-
----
-
-## Files at a Glance
+The full file layout:
 
 ```
 data/
-  teams.json              → All 48 teams with group assignments + team aliases
-  wildcards_2026.json     → Precomputed 3rd-place wildcard slot allocations (495 entries)
-  fifa_rankings.json      → FIFA men's ranking snapshot (lower = stronger)
+  teams.json              Pre-tournament draw (48 teams, 12 groups)
+  tournament.db           Live snapshots and match results (created on first run)
+  wildcards_2026.json     Precomputed 3rd-place allocations (495 entries)
+  fifa_rankings.json      FIFA men's ranking snapshot
+
 src/
-  api.py                  → FastAPI backend (serves the web UI + JSON endpoints)
-  engine.py               → Core bracket resolution and path tracing logic
-  schedule.py             → Official FIFA 2026 match schedule (matches 73–104)
-  flags.py                → Country flag emojis and round display metadata
-  cli.py                  → Command-line interface
-static/
-  index.html              → Web UI
+  api.py                  Web server (FastAPI)
+  cli.py                  Terminal interface
+  engine.py               Bracket resolver
+  path_builder.py         Path-dict assembly
+  models.py               Tournament state, standings, match results
+  db.py                   SQLite persistence
+  fetcher.py              ESPN HTTP client
+  espn_parser.py          ESPN response parsers
+  wildcards.py            Wildcard slot logic
+  labels.py               Opponent labels
+  schedule.py             Official FIFA 2026 match schedule
+  flags.py                Country flag emojis
+
 scripts/
-  fetch_teams.py          → Sync teams.json from live standings (ESPN)
-  fetch_rankings.py       → Refresh fifa_rankings.json from FIFA's rankings page
-  generate_wildcards.py   → Generate wildcard allocations
-tests/
-  conftest.py             → Test setup (adds src/ to import path)
-  test_engine.py          → Bracket engine + wildcard solver + ranking tests
-  test_api.py             → FastAPI contract tests
-  test_error_handling.py  → Data-file failure modes (503 responses)
+  generate_wildcards.py   Regenerate wildcard allocations
+  fetch_rankings.py       Refresh FIFA ranking snapshot
+
+static/
+  index.html              Web UI
 ```
+
+API endpoints:
+
+- `GET /api/path?team=<name>&view=top|full` — full knockout path
+- `GET /api/teams` — current standings for all 12 groups
+- `GET /api/rankings` — FIFA ranking map
+- `GET /api/staleness` — how fresh the data is
+- `GET /api/history` — recent snapshot list
+- `GET /api/diff?old=<id>&new=<id>` — what changed between two snapshots
+- `GET /api/refresh` — pull the latest from ESPN (returns 503 on failure)
