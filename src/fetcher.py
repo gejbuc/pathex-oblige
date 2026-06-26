@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Optional
 from urllib.error import URLError
@@ -31,10 +31,19 @@ logger = logging.getLogger(__name__)
 
 # ── ESPN endpoints ────────────────────────────────────────────────────────────
 
-_ESPN_COMPETITION_ID = "fifa.world.2026"
-_BASE = f"https://site.api.espn.com/apis/v2/sports/soccer/{_ESPN_COMPETITION_ID}"
-_ESPN_STANDINGS_URL = f"{_BASE}/standings"
-_ESPN_SCOREBOARD_URL = f"{_BASE}/scoreboard"
+# ESPN uses two different API surfaces:
+#   * v2 (apis/v2)        → standings
+#   * site v2 (apis/site) → scoreboard (broader shape, requires dates=)
+#
+# The slug for the active 2026 World Cup on ESPN is "fifa.world".
+# ("fifa.world.2026" returns HTTP 400 as of the 2026 tournament.)
+_ESPN_COMPETITION_ID = "fifa.world"
+_V2_BASE = f"https://site.api.espn.com/apis/v2/sports/soccer/{_ESPN_COMPETITION_ID}"
+_SITE_V2_BASE = (
+    f"https://site.api.espn.com/apis/site/v2/sports/soccer/{_ESPN_COMPETITION_ID}"
+)
+_ESPN_STANDINGS_URL = f"{_V2_BASE}/standings"
+_ESPN_SCOREBOARD_URL = f"{_SITE_V2_BASE}/scoreboard"
 
 _REQUEST_TIMEOUT = 10
 _USER_AGENT = "WorldCupPathExplorer/1.0 (github.com/worldcup-path-explorer)"
@@ -59,6 +68,21 @@ def _get(url: str) -> dict:
         raise FetchError(f"ESPN returned non-JSON from {url}: {exc}") from exc
 
 
+def _scoreboard_url() -> str:
+    """Scoreboard at /scoreboard with no date range returns 0 events;
+    a window around "now" returns the fixtures we care about (recent results
+    + upcoming matches). Window is 7 days back, 14 days forward.
+    """
+    # ESPN requires compact YYYYMMDD with no separators inside dates=.
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=7)
+    end = today + timedelta(days=14)
+    return (
+        f"{_ESPN_SCOREBOARD_URL}"
+        f"?dates={start.strftime('%Y%m%d')}-{end.strftime('%Y%m%d')}"
+    )
+
+
 # ── Public interface ──────────────────────────────────────────────────────────
 
 def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState:
@@ -75,7 +99,7 @@ def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState
     results = {}
     logger.info("Fetching scoreboard from ESPN...")
     try:
-        results = parse_scoreboard(_get(_ESPN_SCOREBOARD_URL))
+        results = parse_scoreboard(_get(_scoreboard_url()))
     except FetchError as exc:
         logger.warning("Scoreboard fetch failed (standings still usable): %s", exc)
 
@@ -101,7 +125,7 @@ def fetch_and_store(
     Returns the new TournamentState (snapshot_id set unless dry_run=True).
     Raises FetchError on failure — callers must not silently fall back.
     """
-    from db import load_latest_state, write_snapshot, _DEFAULT_DB_PATH
+    from db import _DEFAULT_DB_PATH, load_latest_state, write_snapshot
     resolved = db_path or _DEFAULT_DB_PATH
 
     aliases: Dict = {}
