@@ -16,7 +16,6 @@ import json
 import sys
 import urllib.request
 import urllib.error
-from datetime import date
 from pathlib import Path
 
 # ── Config ─────────────────────────────────────────────────────────────────────
@@ -48,8 +47,6 @@ TEAM_ALIASES: dict[str, list[str]] = {
 
 # Verified static fallback — official FIFA draw Dec 5 2025, confirmed vs live data
 STATIC_FALLBACK = {
-    "_source": "Static fallback — official FIFA draw Dec 5 2025, verified June 2026",
-    "_last_updated": "2026-06-24",
     "groups": {
         "A": ["Mexico",      "Korea Republic",         "Czech Republic",        "South Africa"],
         "B": ["Canada",      "Switzerland",             "Bosnia and Herzegovina", "Qatar"],
@@ -129,8 +126,6 @@ def main() -> None:
             print(f"  {g}: {', '.join(teams)}")
 
         teams_data = {
-            "_source": "ESPN public standings API (site.api.espn.com) — no key required",
-            "_last_updated": date.today().isoformat(),
             "groups": groups,
             "team_aliases": TEAM_ALIASES,
         }
