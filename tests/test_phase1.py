@@ -765,3 +765,133 @@ class TestFetcherFailureSematics:
         # Standings loaded despite scoreboard failure
         assert "A" in state.groups
         assert state.results == {}
+
+
+
+
+# ── Fetcher: ESPN URL shape + parser status strings ────────────────────────────
+
+
+class TestFetcherUrlShape:
+    def test_competition_slug_is_current(self):
+        """ESPN's 2026 WC slug is 'fifa.world', not 'fifa.world.2026'."""
+        from fetcher import _ESPN_COMPETITION_ID, _ESPN_STANDINGS_URL
+
+        assert _ESPN_COMPETITION_ID == "fifa.world"
+        assert "fifa.world/standings" in _ESPN_STANDINGS_URL
+        assert "fifa.world.2026" not in _ESPN_STANDINGS_URL
+
+    def test_scoreboard_uses_site_v2_base(self):
+        """Scoreboard lives on /apis/site/v2, not /apis/v2."""
+        from fetcher import _ESPN_SCOREBOARD_URL
+
+        assert "/apis/site/v2/" in _ESPN_SCOREBOARD_URL
+        assert _ESPN_SCOREBOARD_URL.endswith("/scoreboard")
+
+    def test_scoreboard_dates_are_compact(self):
+        """ESPN rejects ISO dates in dates= (400); require compact YYYYMMDD."""
+        import re
+        from datetime import datetime
+
+        from fetcher import _scoreboard_url
+
+        url = _scoreboard_url()
+        match = re.search(r"dates=(\d{8})-(\d{8})", url)
+        assert match is not None, f"dates= must be YYYYMMDD-YYYYMMDD, got: {url}"
+        start = datetime.strptime(match.group(1), "%Y%m%d").date()
+        end = datetime.strptime(match.group(2), "%Y%m%d").date()
+        assert start < end
+
+
+class TestParserAcceptsFullTime:
+    def test_parse_scoreboard_full_time_emits_match_result(self):
+        """ESPN's site API uses status.type.name == 'STATUS_FULL_TIME' for
+        completed matches. Regression guard against the prior 'STATUS_FINAL'.
+        """
+        from espn_parser import parse_scoreboard
+        from models import MatchResult
+
+        raw = {
+            "events": [
+                {
+                    "id": "999",
+                    "date": "2026-06-25T01:00:00Z",
+                    "status": {"type": {"name": "STATUS_FULL_TIME"}},
+                    "competitions": [
+                        {
+                            "competitors": [
+                                {
+                                    "homeAway": "home",
+                                    "score": 2,
+                                    "team": {"displayName": "Brazil"},
+                                },
+                                {
+                                    "homeAway": "away",
+                                    "score": 1,
+                                    "team": {"displayName": "Haiti"},
+                                },
+                            ]
+                        }
+                    ],
+                }
+            ]
+        }
+        results = parse_scoreboard(raw)
+        assert 999 in results
+        r = results[999]
+        assert isinstance(r, MatchResult)
+        assert r.home_team == "Brazil"
+        assert r.away_team == "Haiti"
+        assert r.home_score == 2
+        assert r.away_score == 1
+
+    def test_parse_scoreboard_skips_non_full_time_events(self):
+        """Events in other states (scheduled / in_progress) must be skipped."""
+        from espn_parser import parse_scoreboard
+
+        raw = {
+            "events": [
+                {
+                    "id": "1",
+                    "status": {"type": {"name": "STATUS_SCHEDULED"}},
+                    "competitions": [
+                        {
+                            "competitors": [
+                                {
+                                    "homeAway": "home",
+                                    "score": 0,
+                                    "team": {"displayName": "Brazil"},
+                                },
+                                {
+                                    "homeAway": "away",
+                                    "score": 0,
+                                    "team": {"displayName": "Haiti"},
+                                },
+                            ]
+                        }
+                    ],
+                },
+                {
+                    "id": "2",
+                    "status": {"type": {"name": "STATUS_IN_PROGRESS"}},
+                    "competitions": [
+                        {
+                            "competitors": [
+                                {
+                                    "homeAway": "home",
+                                    "score": 1,
+                                    "team": {"displayName": "France"},
+                                },
+                                {
+                                    "homeAway": "away",
+                                    "score": 0,
+                                    "team": {"displayName": "Germany"},
+                                },
+                            ]
+                        }
+                    ],
+                },
+            ]
+        }
+        results = parse_scoreboard(raw)
+        assert results == {}
