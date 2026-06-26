@@ -1,13 +1,20 @@
 """
 cli.py — Command-line interface for the 2026 World Cup Path Explorer.
 
+Phase 1 changes:
+  - Loads TournamentState from the DB (bootstraps from teams.json on first run)
+  - Shows staleness header: "Data is N minutes old (source: espn)"
+  - --refresh flag triggers a live ESPN fetch before resolving the path
+  - --standing flag prints the team's current group standing
+
 Usage:
-    python src/cli.py <team> [--interactive] [3A 3B ...]
+    python src/cli.py <team> [--interactive] [--refresh] [3A 3B ...]
 
 Examples:
     python src/cli.py Portugal
     python src/cli.py France --interactive
-    python src/cli.py Mexico 3A 3B 3C 3D 3E 3F 3G 3H
+    python src/cli.py Mexico --refresh
+    python src/cli.py Brazil 3A 3B 3C 3D 3E 3F 3G 3H
 """
 
 from __future__ import annotations
@@ -16,7 +23,8 @@ import sys
 from typing import Dict, List, Tuple
 
 from engine import FIFA2026BracketEngine
-from flags import get_flag, ROUND_STYLE
+from flags import ROUND_STYLE, get_flag
+from path_builder import next_opponent_slot
 
 _DEFAULT_WILDCARDS = ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"]
 
@@ -37,12 +45,34 @@ def trace_team_path(
     flag = get_flag(team_name)
     wildcard_map = engine.get_wildcard_allocation(qualified_wildcards)
 
-    # ── Header ────────────────────────────────────────────────────────────────
+    # Phase 1: check if the team is still alive
+    if not engine.is_team_alive(team_name):
+        print(f"\n  ✗  {flag} {team_name} has been eliminated.\n")
+        sys.exit(0)
+
     width = 58
     print()
     print("┌" + "─" * width + "┐")
     title = f"  {flag}  {team_name.upper()}  —  ROAD TO THE FINAL"
     print(f"│{title:<{width}}│")
+    print("├" + "─" * width + "┤")
+
+    # Phase 1: standing line
+    standing_str = engine.current_standing(team_name)
+    print(f"│  {standing_str:<{width - 2}}│")
+
+    # Phase 1: staleness line
+    age = engine.state.age_display()
+    source = engine.state.source
+    stale_line = f"Data: {age} via {source}"
+    print(f"│  {stale_line:<{width - 2}}│")
+
+    # Wildcard combo count
+    combos = engine.wildcard_combos_remaining()
+    if combos is not None:
+        combo_line = f"Wildcard combos remaining: {combos}"
+        print(f"│  {combo_line:<{width - 2}}│")
+
     print("├" + "─" * width + "┤")
 
     # ── Find R32 match ────────────────────────────────────────────────────────
@@ -54,16 +84,19 @@ def trace_team_path(
                 break
 
     if r32_match_id is None:
-        print(f"│  {team_name} did not qualify for the knockout stage      │")
+        print(f"│  {team_name} did not qualify for the knockout stage.      │")
         print("└" + "─" * width + "┘")
         return
 
     current_winner_slot = f"W{r32_match_id}"
-    rows: List[Tuple[str, str, str, str, str]] = []  # (short_label, emoji, opp_label, city, date)
+    rows: List[Tuple[str, str, str, str, str]] = []
 
-    # ── Walk the bracket ──────────────────────────────────────────────────────
     for round_num in range(6):
-        match_id = r32_match_id if round_num == 0 else engine.find_match_for_winner(current_winner_slot)
+        match_id = (
+            r32_match_id
+            if round_num == 0
+            else engine.find_match_for_winner(current_winner_slot)
+        )
         if match_id is None:
             break
 
@@ -71,42 +104,33 @@ def trace_team_path(
         stage = match.get("stage", "")
         s1, s2 = match["slots"]
 
-        # Identify opponent slot
-        if round_num == 0:
-            opp_slot = None
-            for ms in (s1, s2):
-                if ms == seed:
-                    opp_slot = s2 if ms == s1 else s1
-                    break
-                if ms.startswith("3_") and wildcard_map.get(ms) == seed:
-                    opp_slot = s2 if ms == s1 else s1
-                    break
-            if opp_slot is None:
-                opp_slot = s2 if s1 == seed else s1
-        else:
-            opp_slot = s2 if s1 == current_winner_slot else s1
+        opp_slot = next_opponent_slot(
+            round_num, seed, s1, s2, wildcard_map, current_winner_slot
+        )
 
         opp_label = engine.rich_opponent_label(opp_slot, wildcard_map)
         short_label, emoji = ROUND_STYLE.get(stage, (stage[:4], "  "))
         rows.append((short_label, emoji, opp_label, match["city"], match["date"]))
 
-        # Interactive mode: ask who wins each subsequent match
         if interactive and round_num > 0:
             print(f"│  {emoji}{short_label}  vs  {opp_label[:40]:<40}│")
             while True:
-                choice = input(f"\n  Who wins?  [1] {team_name}   [2] {opp_label.split('  ')[0]}: ").strip()
+                choice = input(
+                    f"\n  Who wins?  [1] {team_name}   [2] {opp_label.split('  ')[0]}: "
+                ).strip()
                 if choice in ("1", "2"):
                     break
             if choice == "2":
                 opp_display = opp_label.split("  ")[0].strip()
-                print(f"\n  {flag} {team_name} eliminated by {opp_display}. What a run.\n")
+                print(
+                    f"\n  {flag} {team_name} eliminated by {opp_display}. What a run.\n"
+                )
                 return
 
         current_winner_slot = f"W{match_id}"
         if stage == "Final":
             break
 
-    # ── Print all rows (non-interactive) ─────────────────────────────────────
     if not interactive:
         for short_label, emoji, opp_label, city, date in rows:
             opp_clean = opp_label.split("  (")[0].strip()
@@ -117,7 +141,6 @@ def trace_team_path(
             if short_label.strip() != "FINAL":
                 print("│")
 
-    # ── Footer ────────────────────────────────────────────────────────────────
     print("├" + "─" * width + "┤")
     if rows:
         _, _, final_opp, _, _ = rows[-1]
@@ -131,35 +154,56 @@ def trace_team_path(
 
 def _parse_args(argv: List[str]):
     interactive = False
+    refresh = False
     team_input = None
     wildcard_args: List[str] = []
 
     for arg in argv[1:]:
         if arg in ("--interactive", "-i"):
             interactive = True
+        elif arg in ("--refresh", "-r"):
+            refresh = True
         elif team_input is None:
             team_input = arg
         else:
             wildcard_args.append(arg)
 
-    return team_input, interactive, wildcard_args
+    return team_input, interactive, refresh, wildcard_args
 
 
 def main() -> None:
-    team_input, interactive, wildcard_args = _parse_args(sys.argv)
+    team_input, interactive, refresh, wildcard_args = _parse_args(sys.argv)
 
     if not team_input:
-        print("\nUsage: python src/cli.py <team> [--interactive] [3A 3B ...]")
+        print(
+            "\nUsage: python src/cli.py <team> [--interactive] [--refresh] [3A 3B ...]"
+        )
         print("  examples:  Portugal    Mexico    'Korea Republic'    2K    1A\n")
         sys.exit(1)
 
-    # Pad wildcard list to 8 using alphabetical defaults
     wildcards = list(wildcard_args) if wildcard_args else list(_DEFAULT_WILDCARDS)
     for wc in _DEFAULT_WILDCARDS:
         if wc not in wildcards and len(wildcards) < 8:
             wildcards.append(wc)
 
-    engine = FIFA2026BracketEngine()
+    # Phase 1: optionally refresh from ESPN before resolving
+    if refresh:
+        from fetcher import FetchError, fetch_and_store
+
+        print("  → Fetching live data from ESPN...")
+        try:
+            state = fetch_and_store()
+            print(
+                f"  ✓ Snapshot {state.snapshot_id} written ({len(state.results)} results)\n"
+            )
+            engine = FIFA2026BracketEngine(state)
+        except FetchError as exc:
+            print(f"  ✗ Fetch failed: {exc}")
+            print("  Using last known state from DB.\n")
+            engine = FIFA2026BracketEngine()
+    else:
+        engine = FIFA2026BracketEngine()
+
     trace_team_path(engine, team_input, wildcards, interactive)
 
 
