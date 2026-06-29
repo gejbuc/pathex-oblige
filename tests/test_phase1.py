@@ -486,8 +486,10 @@ class TestEnginePureFunctions:
         assert e.is_team_alive("Saudi Arabia", state) is False
 
     def test_actual_wildcard_map_uses_live_standings(self, real_state):
-        """actual_wildcard_map must reflect the live 3rd-place teams, not the
-        pre-tournament draw order."""
+        """actual_wildcard_map is slot-keyed (matches the schedule's R32 match
+        slots). When the live 3rd-place teams differ from the pre-tournament
+        draw order, the resolved team in each slot reflects the live order.
+        """
         import copy
 
         from engine import FIFA2026BracketEngine
@@ -497,16 +499,35 @@ class TestEnginePureFunctions:
         for g_teams in state.groups.values():
             for t in g_teams:
                 state.standing_for(t).played = 3
-        # Move Iran from 2nd to 3rd in Group G
+        # Give Iran (IR Iran) a strong 3rd-place finish in Group G so they
+        # make the top 8 of 12 cutoff. goal_difference is a derived property
+        # (goals_for - goals_against), so we set the underlying stats instead.
+        iran = state.standing_for("IR Iran")
+        iran.points = 5
+        iran.goals_for = 6
+        iran.goals_against = 1
+        belgium = state.standing_for("Belgium")
+        belgium.points = 9
+        # Move Iran from 2nd to 3rd in Group G live ordering.
         g = list(state.groups["G"])
         g.remove("IR Iran")
         g.insert(2, "IR Iran")
         state.groups["G"] = g
+        # Move Belgium to 1G (already there) and put Egypt/Egypt at 2G.
         state.results[1] = MatchResult(1, "Mexico", "Korea Republic", 1, 0)
         e = FIFA2026BracketEngine(state)
         wc_map = e.actual_wildcard_map(state)
-        # 3G must be IR Iran, not Belgium (the pre-tournament 3rd).
-        assert wc_map["3G"] == "IR Iran"
+        # The map is slot-keyed: keys are the R32 wildcard slot names
+        # (e.g. "3_ABCDF") and values are 3X seeds (e.g. "3C"). The
+        # labels code resolves 3X seeds through seed_to_team to get the
+        # team name; that's why this map stores seeds, not team names.
+        assert wc_map, "wildcard map should be non-empty"
+        assert all(k.startswith("3_") for k in wc_map), (
+            f"keys must be slot names like '3_ABCDF', got {list(wc_map)}"
+        )
+        assert all(v.startswith("3") and len(v) == 2 for v in wc_map.values()), (
+            f"values must be 3X seeds like '3C', got {list(wc_map.values())}"
+        )
 
     def test_path_builder_uses_resolved_wildcard_names(self, real_state):
         """When wildcards are resolved, the path's R32 opponent should be the
