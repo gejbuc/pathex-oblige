@@ -59,7 +59,13 @@ def build_path_data(
             "eliminated": True,
         }
 
-    wildcard_map = engine.get_wildcard_allocation(wildcards)
+    # When 8+ groups are finished, the wildcard set is determined: use the
+    # actual 3rd-place teams instead of the 3A..3H placeholder names so the
+    # path renders concrete opponents from the live standings.
+    if engine.is_wildcard_resolved(st):
+        wildcard_map = engine.actual_wildcard_map(st)
+    else:
+        wildcard_map = engine.get_wildcard_allocation(wildcards)
 
     r32_match_id = engine.find_match_for_seed(seed)
     if r32_match_id is None:
