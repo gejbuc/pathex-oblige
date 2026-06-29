@@ -1,0 +1,367 @@
+"""
+test_r32_source.py — Tests for src/r32_source.py and the engine R32 overlay.
+
+Covers:
+  - _format_event_date (ISO, Z suffix, invalid, empty)
+  - _candidate_seeds (placeholders and real team names)
+  - parse_r32_scoreboard (happy 16-event payload, malformed payload,
+    partial parse, ESPN alias normalisation)
+  - engine.match_info overlay behaviour (73 <= mid <= 88)
+  - engine.refresh_r32_overrides preserves prior overrides on failure
+"""
+
+from pathlib import Path
+
+import pytest
+
+
+# ── Shared fixtures ────────────────────────────────────────────────────────────
+
+
+SAMPLE_STANDINGS = {
+    "A": ["Mexico", "Korea Republic", "Scotland", "Haiti"],
+    "B": ["Canada", "Bosnia and Herzegovina", "Egypt", "New Zealand"],
+    "C": ["Brazil", "Morocco", "Haiti", "Scotland"],
+    "D": ["USA", "Türkiye", "Australia", "Paraguay"],
+    "E": ["Germany", "Croatia", "Tunisia", "Curacao"],
+    "F": ["France", "Norway", "Austria", "South Africa"],
+    "G": ["Argentina", "Algeria", "Japan", "Bolivia"],
+    "H": ["Spain", "Uruguay", "Saudi Arabia", "Cabo Verde"],
+    "I": ["Portugal", "Belgium", "Iran", "Uzbekistan"],
+    "J": ["Netherlands", "Senegal", "Ecuador", "Qatar"],
+    "K": ["England", "Denmark", "Poland", "Jamaica"],
+    "L": ["Italy", "Ukraine", "Panama", "Suriname"],
+}
+
+
+def _event(eid, comp_a, comp_b, note="Round of 32", venue="Some Stadium", date="2026-06-28T20:00:00Z"):
+    return {
+        "id": eid,
+        "date": date,
+        "competitions": [
+            {
+                "altGameNote": note,
+                "venue": {"fullName": venue},
+                "competitors": [
+                    {"team": {"displayName": comp_a}},
+                    {"team": {"displayName": comp_b}},
+                ],
+            }
+        ],
+    }
+
+
+def _r32_payload_full():
+    return {
+        "events": [
+            _event("E73", "Korea Republic", "Bosnia and Herzegovina"),
+            _event("E74", "Germany", "Third Place Group A/B/C/D/F"),
+            _event("E75", "France", "Morocco"),
+            _event("E76", "Brazil", "Norway"),
+            _event("E77", "Portugal", "Third Place Group C/D/F/G/H"),
+            _event("E78", "Croatia", "Belgium"),
+            _event("E79", "Mexico", "Third Place Group C/E/F/H/I"),
+            _event("E80", "Italy", "Third Place Group E/H/I/J/K"),
+            _event("E81", "USA", "Third Place Group B/E/F/I/J"),
+            _event("E82", "Argentina", "Third Place Group A/E/H/I/J"),
+            _event("E83", "Denmark", "Ukraine"),
+            _event("E84", "Spain", "Senegal"),
+            _event("E85", "Canada", "Third Place Group E/F/G/I/J"),
+            _event("E86", "Netherlands", "Uruguay"),
+            _event("E87", "Group K Winner", "Third Place Group D/E/I/J/L"),
+            _event("E88", "Group D 2nd Place", "Group G 2nd Place"),
+        ]
+    }
+
+
+# ── _format_event_date ─────────────────────────────────────────────────────────
+
+
+class TestFormatEventDate:
+    def test_iso_with_z_suffix(self):
+        from r32_source import _format_event_date
+
+        assert _format_event_date("2026-06-28T20:00:00Z") == "June 28"
+
+    def test_iso_with_offset(self):
+        from r32_source import _format_event_date
+
+        assert _format_event_date("2026-07-01T00:30:00+00:00") == "July 1"
+
+    def test_leading_zero_day_stripped(self):
+        from r32_source import _format_event_date
+
+        assert _format_event_date("2026-07-03T15:00:00Z") == "July 3"
+
+    def test_empty_string_returns_empty(self):
+        from r32_source import _format_event_date
+
+        assert _format_event_date("") == ""
+
+    def test_invalid_input_returns_empty(self):
+        from r32_source import _format_event_date
+
+        assert _format_event_date("not a date") == ""
+        assert _format_event_date("2026-13-99T99:99:99Z") == ""
+
+
+# ── _candidate_seeds (placeholders) ────────────────────────────────────────────
+
+
+class TestCandidateSeedsPlaceholders:
+    def test_group_i_2nd_place_resolves_to_2I(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("Group I 2nd Place", SAMPLE_STANDINGS) == ["2I"]
+
+    def test_group_h_winner_resolves_to_1H(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("Group H Winner", SAMPLE_STANDINGS) == ["1H"]
+
+    def test_third_place_compound_slot(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds(
+            "Third Place Group A/B/C/D/F", SAMPLE_STANDINGS
+        ) == ["3_ABCDF"]
+
+    def test_unknown_placeholder_returns_empty(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("Group Z Winner", SAMPLE_STANDINGS) == []
+        assert _candidate_seeds("Random Team XYZ", SAMPLE_STANDINGS) == []
+
+    def test_empty_string_returns_empty(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("", SAMPLE_STANDINGS) == []
+
+
+# ── _candidate_seeds (real team names) ─────────────────────────────────────────
+
+
+class TestCandidateSeedsRealTeams:
+    def test_third_place_team_expands_to_eligible_wildcard_slots(self):
+        from r32_source import _candidate_seeds
+
+        # Scotland is 3rd in group A. Slots that accept group A: 3_ABCDF, 3_AEHIJ.
+        cands = _candidate_seeds("Scotland", SAMPLE_STANDINGS)
+        assert "3_ABCDF" in cands
+        assert "3_AEHIJ" in cands
+        assert "3_BEFIJ" not in cands
+        assert "3_DEIJL" not in cands
+
+    def test_first_place_team_returns_only_1x(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("Germany", SAMPLE_STANDINGS) == ["1E"]
+
+    def test_second_place_team_returns_only_2x(self):
+        from r32_source import _candidate_seeds
+
+        assert _candidate_seeds("Belgium", SAMPLE_STANDINGS) == ["2I"]
+
+
+# ── parse_r32_scoreboard (happy path) ─────────────────────────────────────────
+
+
+class TestParseR32HappyPath:
+    def test_full_16_event_payload_yields_16_overrides(self):
+        from r32_source import parse_r32_scoreboard
+
+        overrides = parse_r32_scoreboard(_r32_payload_full(), SAMPLE_STANDINGS)
+        assert len(overrides) == 16
+        assert set(overrides.keys()) == set(range(73, 89))
+
+    def test_override_shape(self):
+        from r32_source import parse_r32_scoreboard
+
+        overrides = parse_r32_scoreboard(_r32_payload_full(), SAMPLE_STANDINGS)
+        for mid, ov in overrides.items():
+            assert ov["source"] == "espn"
+            assert isinstance(ov["slots"], tuple)
+            assert len(ov["slots"]) == 2
+            assert ov["slots"][0] != ov["slots"][1]
+            assert "venue" in ov
+            assert "date" in ov
+            assert "espn_event_id" in ov
+
+    def test_match_73_resolves_to_2A_vs_2B(self):
+        from r32_source import parse_r32_scoreboard
+
+        overrides = parse_r32_scoreboard(_r32_payload_full(), SAMPLE_STANDINGS)
+        assert set(overrides[73]["slots"]) == {"2A", "2B"}
+
+    def test_match_87_resolves_via_placeholder(self):
+        from r32_source import parse_r32_scoreboard
+
+        overrides = parse_r32_scoreboard(_r32_payload_full(), SAMPLE_STANDINGS)
+        assert "1K" in overrides[87]["slots"]
+        assert "3_DEIJL" in overrides[87]["slots"]
+
+    def test_non_r32_events_are_ignored(self):
+        from r32_source import parse_r32_scoreboard
+
+        payload = {
+            "events": [
+                _event("E89", "Spain", "Portugal", note="Round of 16"),
+                _event("E73", "Korea Republic", "Bosnia and Herzegovina"),
+            ]
+        }
+        overrides = parse_r32_scoreboard(payload, SAMPLE_STANDINGS)
+        assert set(overrides.keys()) == {73}
+
+
+# ── parse_r32_scoreboard (malformed payload) ───────────────────────────────────
+
+
+class TestParseR32Malformed:
+    def test_none_events_raises_fetch_error(self):
+        from fetcher import FetchError
+        from r32_source import parse_r32_scoreboard
+
+        with pytest.raises(FetchError):
+            parse_r32_scoreboard({"events": None}, SAMPLE_STANDINGS)
+
+    def test_event_without_alt_game_note_is_skipped(self):
+        from r32_source import parse_r32_scoreboard
+
+        # Event with no "Round of 32" note should be silently skipped, not raise.
+        payload = {
+            "events": [
+                _event("E_NOTE", "Spain", "Portugal", note=""),
+                _event("E73", "Korea Republic", "Bosnia and Herzegovina"),
+            ]
+        }
+        overrides = parse_r32_scoreboard(payload, SAMPLE_STANDINGS)
+        assert set(overrides.keys()) == {73}
+
+    def test_event_missing_team_field_is_skipped(self):
+        from r32_source import parse_r32_scoreboard
+
+        # Event whose competitor lacks a "team" field should be skipped silently.
+        bad_event = {
+            "id": "BAD",
+            "date": "2026-06-28T20:00:00Z",
+            "competitions": [
+                {
+                    "altGameNote": "Round of 32",
+                    "venue": {"fullName": "X"},
+                    "competitors": [
+                        {"team": {"displayName": "Atlantis United"}},
+                        {"team": {}},
+                    ],
+                }
+            ],
+        }
+        payload = {
+            "events": [
+                bad_event,
+                _event("E73", "Korea Republic", "Bosnia and Herzegovina"),
+            ]
+        }
+        overrides = parse_r32_scoreboard(payload, SAMPLE_STANDINGS)
+        assert set(overrides.keys()) == {73}
+
+
+# ── ESPN alias normalisation ──────────────────────────────────────────────────
+
+
+class TestEspnAliasNormalization:
+    def test_bosnia_alias_resolves_via_normalize_name(self):
+        from r32_source import parse_r32_scoreboard
+
+        # Bosnia-Herzegovina (ESPN) → "Bosnia and Herzegovina" (canonical).
+        # In SAMPLE_STANDINGS that team is 2nd in group B → resolves to "2B".
+        # Match 73 is the (2A, 2B) slot pair, so this event maps to 73.
+        payload = {
+            "events": [
+                _event(
+                    "E73",
+                    "Korea Republic",
+                    "Bosnia-Herzegovina",
+                )
+            ]
+        }
+        overrides = parse_r32_scoreboard(payload, SAMPLE_STANDINGS)
+        assert 73 in overrides
+        assert "2B" in overrides[73]["slots"]
+
+
+# ── engine.match_info overlay ──────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from db import bootstrap_state
+    from engine import FIFA2026BracketEngine
+
+    project_root = Path(__file__).parent.parent
+    state = bootstrap_state(
+        teams_json_path=project_root / "data" / "teams.json",
+        db_path=project_root / "data" / "_test_r32_source.db",
+    )
+    return FIFA2026BracketEngine(state=state)
+
+
+class TestMatchInfoOverlay:
+    def test_no_override_yields_hardcoded(self, engine):
+        engine.r32_overrides = {}
+        info = engine.match_info(74)
+        assert info["source"] == "hardcoded"
+        assert info["slots"] == ("1E", "3_ABCDF")
+
+    def test_override_overlays_fields(self, engine):
+        engine.r32_overrides = {
+            74: {
+                "slots": ("1E", "3A"),
+                "venue": "Custom Stadium",
+                "date": "June 29",
+                "espn_event_id": "E74",
+                "source": "espn",
+            }
+        }
+        info = engine.match_info(74)
+        assert info["source"] == "espn"
+        assert info["venue"] == "Custom Stadium"
+        assert info["date"] == "June 29"
+        assert "3A" in info["slots"]
+
+    def test_mid_outside_r32_never_overlaid(self, engine):
+        engine.r32_overrides = {74: {"slots": ("1E", "3A"), "source": "espn"}}
+        info = engine.match_info(90)
+        assert info["source"] == "hardcoded"
+
+    def test_missing_override_falls_through(self, engine):
+        engine.r32_overrides = {73: {"slots": ("2A", "2B"), "source": "espn"}}
+        info = engine.match_info(74)
+        assert info["source"] == "hardcoded"
+        assert info["slots"] == ("1E", "3_ABCDF")
+
+
+# ── engine.refresh_r32_overrides (failure path) ───────────────────────────────
+
+
+class TestRefreshR32OverridesFailure:
+    def test_prior_overrides_preserved_on_network_error(self, monkeypatch, engine):
+        from fetcher import FetchError
+
+        prior = {
+            74: {
+                "slots": ("1E", "3A"),
+                "venue": "X",
+                "date": "June 29",
+                "source": "espn",
+            }
+        }
+        engine.r32_overrides = dict(prior)
+
+        def boom(*_a, **_kw):
+            raise FetchError("network down")
+
+        monkeypatch.setattr("fetcher._get", boom)
+
+        result = engine.refresh_r32_overrides()
+        assert engine.r32_overrides == prior
+        assert result == len(prior)
