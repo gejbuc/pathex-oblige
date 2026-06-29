@@ -48,7 +48,7 @@ python src/cli.py Mexico --refresh
 
 - **Before the tournament** — every team is alive, the 495 possible wildcard allocations are all open, and the path shows the most likely opponent at each round.
 - **Once matches are played** — standings update, teams get eliminated, and the wildcard space collapses. The path automatically reflects this.
-- **At all times** — the response shows how fresh the data is, where it came from, and which teams have been knocked out.
+- **At all times** — the response shows how fresh the data is, where it came from, and which teams have been knocked out. The web dropdown hides teams that are mathematically eliminated and tells you how many it hid; the CLI prints a clear elimination message instead of a path.
 
 The 495 valid 8-of-12 third-place combinations are precomputed. As group matches finish, the engine reports how many combinations are still in play — once it's small enough, you can see them all.
 
