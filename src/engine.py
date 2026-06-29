@@ -336,24 +336,55 @@ class FIFA2026BracketEngine:
             f"({s.points} pts, {gd_str} GD, {s.played} played)"
         )
 
+    def _finished_groups(self, state: TournamentState) -> set:
+        """Return the set of group letters whose teams have all played 3 games.
+
+        Helper for wildcard math; tolerates missing standings entries so a
+        partial ESPN payload does not crash the count.
+        """
+        finished: set = set()
+        for grp, teams in state.groups.items():
+            if teams and all(
+                (state.standing_for(t) or type("", (), {"played": 0})()).played == 3
+                for t in teams
+            ):
+                finished.add(grp)
+        return finished
+
+    def is_wildcard_resolved(self, state: Optional[TournamentState] = None) -> bool:
+        """True when eight or more groups are finished and the wildcard slots
+        are fully determined.
+        """
+        st = state or self.state
+        return len(self._finished_groups(st)) >= 8
+
+    def actual_wildcard_map(
+        self, state: Optional[TournamentState] = None
+    ) -> Dict[str, str]:
+        """When wildcards are fully resolved, map every 3X slot to the team
+        that actually finished 3rd in that group. Used by the path builder to
+        render concrete opponent names instead of the 3A..3H placeholders.
+        """
+        st = state or self.state
+        out: Dict[str, str] = {}
+        for grp, teams in st.groups.items():
+            if len(teams) >= 3:
+                out[f"3{grp}"] = teams[2]
+        return out
+
     def wildcard_combos_remaining(
         self, state: Optional[TournamentState] = None
     ) -> Optional[int]:
         st = state or self.state
         if not st.is_live:
             return None
-        finished: set = {
-            grp
-            for grp, teams in st.groups.items()
-            if all(
-                (st.standing_for(t) or type("", (), {"played": 0})()).played == 3
-                for t in teams
-            )
-        }
+        finished = self._finished_groups(st)
         if not finished:
             return 495
         unfinished = set(ALL_GROUPS) - finished
         needed = 8 - len(finished)
+        # Once eight or more groups are done, there is no more ambiguity
+        # in the wildcard set: return 0 to signal "resolved".
         if needed <= 0:
             return 0
         if needed > len(unfinished):
