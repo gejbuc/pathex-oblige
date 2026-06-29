@@ -452,6 +452,36 @@ class TestEnginePureFunctions:
         # All groups done → exactly 1 combination remains
         assert e.wildcard_combos_remaining(state) == 1
 
+    def test_is_team_alive_4th_place_with_all_games_played(self, real_state):
+        """A team that has played 3 games and is in last place is eliminated,
+        even if its seed-derived position would have it as 4X and the standings
+        dict is keyed by seed (regression for the Saudi-Arabia bug)."""
+        import copy
+
+        from engine import FIFA2026BracketEngine
+        from models import MatchResult
+
+        state = copy.deepcopy(real_state)
+        grp = "H"
+        teams = state.groups[grp]
+        # Mark every group as played-3 so wildcard math is out of the way
+        for g_teams in state.groups.values():
+            for t in g_teams:
+                state.standing_for(t).played = 3
+        # Specific to Group H: 4th in the live ordering = eliminated
+        saudi_standing = state.standing_for("Saudi Arabia")
+        saudi_standing.points = 0
+        # Make sure Saudi is actually at position 4 in the live group list
+        if teams.index("Saudi Arabia") != 3:
+            # The boot state has the draw order; emulate a re-ordering where
+            # Saudi is last.
+            new_teams = [t for t in teams if t != "Saudi Arabia"] + ["Saudi Arabia"]
+            state.groups[grp] = new_teams
+        state.results[1] = MatchResult(1, "Mexico", "Korea Republic", 1, 0)
+        e = FIFA2026BracketEngine(state)
+        assert e.is_team_alive("Saudi Arabia", state) is False
+
+
     def test_resolve_path_returns_dict_with_rounds(self, engine_with_real_state):
         result = engine_with_real_state.resolve_path("Portugal")
         assert "rounds" in result
