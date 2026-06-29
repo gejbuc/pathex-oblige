@@ -271,18 +271,44 @@ class FIFA2026BracketEngine:
         seed = self.resolve_team_to_seed(team)
         if seed is None:
             return False
-        team_name = self.seed_to_team.get(seed)
+        # If the team is being looked up by seed (e.g. "2A"), find out which
+        # team is *currently* in that slot in the live state. The draw-order
+        # team may no longer occupy the slot mid-tournament.
+        if len(seed) == 2 and seed[0] in "1234":
+            live_team = st.seed_to_team(seed)
+            if live_team is None:
+                return False
+            team_name = live_team
+        else:
+            team_name = self.seed_to_team.get(seed)
         if not team_name:
             return False
+        # Resolve the team to its CURRENT group/position from the live state,
+        # not the engine's cached seed_to_team. Stale caches lie.
+        current_seed = st.team_to_seed(team_name) or seed
+        group = current_seed[1]
+        group_teams = st.groups.get(group, [])
+        try:
+            live_pos = group_teams.index(team_name) + 1
+        except ValueError:
+            # Team is not in the live group list (dropped from standings).
+            # Conservative: they are out.
+            return False
+        # Already played all 3 group games and finishing last → eliminated.
         standing = st.standing_for(team_name)
-        if standing is None or standing.played == 0:
+        played = standing.played if standing else 0
+        if played == 3 and live_pos == len(group_teams) and len(group_teams) >= 2:
+            return False
+        # Pre-tournament (no games played yet) → alive.
+        if played == 0:
             return True
-        remaining = 3 - standing.played
+        # Mid-tournament math: can the team still reach 3rd place?
+        remaining = 3 - played
         max_reachable = standing.points + remaining * 3
-        group_teams = st.groups.get(standing.group, [])
         if len(group_teams) < 3:
             return True
-        third = st.standing_for(group_teams[2])
+        third_name = group_teams[2] if len(group_teams) > 2 else None
+        third = st.standing_for(third_name) if third_name else None
         return third is None or max_reachable >= third.points
 
     def current_standing(
