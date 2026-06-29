@@ -361,16 +361,38 @@ class FIFA2026BracketEngine:
     def actual_wildcard_map(
         self, state: Optional[TournamentState] = None
     ) -> Dict[str, str]:
-        """When wildcards are fully resolved, map every 3X slot to the team
-        that actually finished 3rd in that group. Used by the path builder to
-        render concrete opponent names instead of the 3A..3H placeholders.
+        """When wildcards are fully resolved, return a map keyed by R32
+        wildcard-slot name (e.g. "3_ABCDF") whose value is the qualifying
+        3X seed (e.g. "3C"). The path builder / labels code resolves each
+        3X seed through `seed_to_team` to get the team name.
+
+        The eight qualified groups are determined by sorting the 12 group
+        3rd-place teams by (points desc, goal-difference desc, goals-for
+        desc) and taking the top 8. The precomputed wildcard solver
+        (`get_wildcard_allocation`) then assigns each qualifying 3X seed
+        to a slot respecting eligibility.
         """
         st = state or self.state
-        out: Dict[str, str] = {}
+        third_place: List[Tuple[str, "TeamStanding"]] = []
         for grp, teams in st.groups.items():
-            if len(teams) >= 3:
-                out[f"3{grp}"] = teams[2]
-        return out
+            if len(teams) < 3:
+                continue
+            name = teams[2]
+            s = st.standing_for(name)
+            if s is None:
+                third_place.append((f"3{grp}", None))
+                continue
+            third_place.append((f"3{grp}", s))
+        # Sort 3rd-place teams: points desc, then GD desc, then GF desc.
+        def _sort_key(item):
+            seed, s = item
+            if s is None:
+                return (-1, 0, 0, seed)
+            return (-s.points, -s.goal_difference, -s.goals_for, seed)
+        third_place.sort(key=_sort_key)
+        qualified_seeds = [seed for seed, _ in third_place[:8]]
+        # Use the precomputed solver to assign qualifying 3X seeds to slots.
+        return self.get_wildcard_allocation(qualified_seeds)
 
     def wildcard_combos_remaining(
         self, state: Optional[TournamentState] = None
