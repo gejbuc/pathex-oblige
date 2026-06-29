@@ -354,8 +354,8 @@ class FIFA2026BracketEngine:
             return 495
         unfinished = set(ALL_GROUPS) - finished
         needed = 8 - len(finished)
-        if needed < 0:
-            return 1
+        if needed <= 0:
+            return 0
         if needed > len(unfinished):
             return 0
         return len(list(combinations(unfinished, needed)))

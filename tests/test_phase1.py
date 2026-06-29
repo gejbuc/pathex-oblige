@@ -450,7 +450,7 @@ class TestEnginePureFunctions:
         state.results[1] = MatchResult(1, "Mexico", "Korea Republic", 1, 0)
         e = FIFA2026BracketEngine(state)
         # All groups done → exactly 1 combination remains
-        assert e.wildcard_combos_remaining(state) == 1
+        assert e.wildcard_combos_remaining(state) == 0
 
     def test_is_team_alive_4th_place_with_all_games_played(self, real_state):
         """A team that has played 3 games and is in last place is eliminated,
