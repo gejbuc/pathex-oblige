@@ -5,7 +5,7 @@ Phase 1 changes:
   - Loads TournamentState from the DB (bootstraps from teams.json on first run)
   - Shows staleness header: "Data is N minutes old (source: espn)"
   - --refresh flag triggers a live ESPN fetch before resolving the path
-  - --standing flag prints the team's current group standing
+  - The team's current group standing is always printed in the header (no flag needed)
 
 Usage:
     python src/cli.py <team> [--interactive] [--refresh] [3A 3B ...]
