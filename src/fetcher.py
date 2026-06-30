@@ -90,20 +90,37 @@ def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState
 
     Raises FetchError on network or parse failure.
     `existing_aliases` preserves team aliases that ESPN doesn't return.
+
+    Fetches both group-stage and knockout results from the scoreboard in a
+    single HTTP call.  Group results (ESPN event id keys) and knockout
+    results (FIFA match id keys 73–104) are merged into a single dict; the
+    knockout results take precedence for any id overlap since they are keyed
+    by FIFA match id while group results use ESPN event ids (different
+    namespaces in practice, but the merge is explicit for correctness).
     """
-    from espn_parser import parse_standings, parse_scoreboard
+    from espn_parser import parse_knockout_results, parse_standings, parse_scoreboard
+    from schedule import load_fixed_matches
 
     logger.info("Fetching standings from ESPN...")
     standings_raw = _get(_ESPN_STANDINGS_URL)
 
-    results = {}
+    groups, standings = parse_standings(standings_raw)
+
+    results: Dict = {}
     logger.info("Fetching scoreboard from ESPN...")
     try:
-        results = parse_scoreboard(_get(_scoreboard_url()))
+        scoreboard_raw = _get(_scoreboard_url())
+        results = parse_scoreboard(scoreboard_raw)
+        # Merge knockout results (R32–Final keyed by FIFA match id 73–104).
+        try:
+            knockout = parse_knockout_results(
+                scoreboard_raw, load_fixed_matches(), groups
+            )
+            results.update(knockout)
+        except FetchError as exc:
+            logger.warning("Knockout result parse failed (group results still usable): %s", exc)
     except FetchError as exc:
         logger.warning("Scoreboard fetch failed (standings still usable): %s", exc)
-
-    groups, standings = parse_standings(standings_raw)
 
     return TournamentState(
         snapshot_id=0,
