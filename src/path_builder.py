@@ -61,12 +61,17 @@ def build_path_data(
     team_name = seed_to_team.get(seed, seed)
 
     if not engine.is_team_alive(team, st):
-        return {
+        # Determine which round the team was eliminated in, if applicable.
+        eliminated_in_round = _find_elimination_round(team_name, st)
+        payload: dict = {
             "error": f"{team_name} has been eliminated from the tournament.",
             "team": team_name,
             "seed": seed,
             "eliminated": True,
         }
+        if eliminated_in_round:
+            payload["eliminated_in_round"] = eliminated_in_round
+        return payload
 
     # When 8+ groups are finished, the wildcard set is determined: use the
     # actual 3rd-place teams instead of the 3A..3H placeholder names so the
