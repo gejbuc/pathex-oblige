@@ -341,6 +341,12 @@ class FIFA2026BracketEngine:
             team_name = self.seed_to_team.get(seed)
         if not team_name:
             return False
+        # ── Knockout elimination check ────────────────────────────────────
+        # If the team has lost any knockout match (R32–Final), it's out.
+        for result in st.results.values():
+            if result.match_id >= 73:
+                if result.loser == team_name:
+                    return False
         # Resolve the team to its CURRENT group/position from the live state,
         # not the engine's cached seed_to_team. Stale caches lie.
         current_seed = st.team_to_seed(team_name) or seed
