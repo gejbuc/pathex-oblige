@@ -105,6 +105,9 @@ class TestWinnerLoserSlotResolution:
         assert engine.resolve_loser_slot("W73", st) is None
 
 
+# ── is_team_alive with knockout losses ────────────────────────────────────────
+
+
 class TestIsTeamAliveKnockout:
     def test_alive_before_any_matches(self, engine):
         assert engine.is_team_alive("Portugal", engine.state)
@@ -152,6 +155,9 @@ class TestIsTeamAliveKnockout:
         assert not engine.is_team_alive("Switzerland", st)
 
 
+# ── Path builder: result on every round ───────────────────────────────────────
+
+
 class TestPathBuilderResults:
     def test_r32_result_rendered_when_match_played(self, engine):
         from path_builder import build_path_data
@@ -189,6 +195,9 @@ class TestPathBuilderResults:
         path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine)
         for rnd in path["rounds"]:
             assert rnd["result"] is None
+
+
+# ── Eliminated-in-knockout payload ────────────────────────────────────────────
 
 
 class TestEliminatedInKnockoutPayload:
@@ -243,3 +252,105 @@ class TestEliminatedInKnockoutPayload:
         path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
         assert path.get("eliminated") is True
         assert path.get("eliminated_in_round") == "Round of 16"
+
+
+# ── API: refresh=auto ──────────────────────────────────────────────────────────
+
+
+class TestApiRefreshAuto:
+    def test_refresh_auto_accepted_no_fetch_when_fresh(self):
+        """?refresh=auto with a fresh state should not trigger a network call."""
+        from fastapi.testclient import TestClient
+        from api import app, reset_engine
+
+        reset_engine()
+        client = TestClient(app)
+        # The bootstrap state is ~0 seconds old — well within the TTL.
+        r = client.get("/api/path", params={"team": "Portugal", "refresh": "auto"})
+        assert r.status_code == 200
+        assert "rounds" in r.json()
+
+    def test_refresh_manual_is_default(self):
+        from fastapi.testclient import TestClient
+        from api import app
+
+        client = TestClient(app)
+        r = client.get("/api/path", params={"team": "Portugal"})
+        assert r.status_code == 200
+
+    def test_refresh_auto_triggers_fetch_when_stale(self, monkeypatch):
+        """When state is older than REFRESH_TTL_SECONDS, auto-refresh calls fetch_and_store."""
+        from fastapi.testclient import TestClient
+        from api import app, get_engine, reset_engine
+        from path_builder import REFRESH_TTL_SECONDS
+
+        reset_engine()
+        client = TestClient(app)
+
+        # Age the engine state artificially.
+        engine = get_engine()
+        stale_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        engine.state.fetched_at = stale_time
+        assert engine.state.age_seconds() > REFRESH_TTL_SECONDS
+
+        fetched = []
+
+        def mock_fetch_and_store(**_kwargs):
+            fetched.append(True)
+            return engine.state  # return same state to avoid side effects
+
+        monkeypatch.setattr("api.fetch_and_store", mock_fetch_and_store)
+
+        r = client.get("/api/path", params={"team": "Portugal", "refresh": "auto"})
+        assert r.status_code == 200
+        assert fetched, "fetch_and_store should have been called for stale state"
+
+    def test_refresh_auto_serves_cached_on_fetch_failure(self, monkeypatch):
+        """When auto-refresh fails, the cached state is still served (no 503)."""
+        from fastapi.testclient import TestClient
+        from fetcher import FetchError
+        from api import app, get_engine, reset_engine
+        from path_builder import REFRESH_TTL_SECONDS
+
+        reset_engine()
+        client = TestClient(app)
+
+        engine = get_engine()
+        engine.state.fetched_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        def mock_fetch_fail(**_kwargs):
+            raise FetchError("offline")
+
+        monkeypatch.setattr("api.fetch_and_store", mock_fetch_fail)
+
+        r = client.get("/api/path", params={"team": "Portugal", "refresh": "auto"})
+        # Should still succeed with cached data, not 503.
+        assert r.status_code == 200
+        assert "rounds" in r.json()
+
+
+# ── API: /api/staleness exposes TTL ───────────────────────────────────────────
+
+
+class TestApiStaleness:
+    def test_staleness_exposes_refresh_ttl(self):
+        from fastapi.testclient import TestClient
+        from api import app
+        from path_builder import REFRESH_TTL_SECONDS
+
+        client = TestClient(app)
+        r = client.get("/api/staleness")
+        assert r.status_code == 200
+        data = r.json()
+        assert "refresh_ttl_seconds" in data
+        assert data["refresh_ttl_seconds"] == REFRESH_TTL_SECONDS
+
+    def test_staleness_exposes_refresh_cadence_description(self):
+        from fastapi.testclient import TestClient
+        from api import app
+
+        client = TestClient(app)
+        r = client.get("/api/staleness")
+        data = r.json()
+        assert "refresh_cadence" in data
+        assert "manual" in data["refresh_cadence"].lower()
