@@ -173,6 +173,7 @@ def api_diff(
 
 @app.get("/api/staleness")
 def api_staleness() -> JSONResponse:
+    from path_builder import REFRESH_TTL_SECONDS
     engine = get_engine()
     st = engine.state
     return JSONResponse({
@@ -181,6 +182,8 @@ def api_staleness() -> JSONResponse:
         "age_seconds": st.age_seconds(), "age_display": st.age_display(),
         "is_live": st.is_live, "results_count": len(st.results),
         "wildcard_combos_remaining": engine.wildcard_combos_remaining(st),
+        "refresh_ttl_seconds": REFRESH_TTL_SECONDS,
+        "refresh_cadence": "manual (use ?refresh=auto on /api/path for TTL-based auto-refresh)",
     })
 
 
