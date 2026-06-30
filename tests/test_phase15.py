@@ -150,3 +150,42 @@ class TestIsTeamAliveKnockout:
         result = _make_result(73, "Korea Republic", "Switzerland", 3, 1)
         st = _state_with_results(engine, {73: result})
         assert not engine.is_team_alive("Switzerland", st)
+
+
+class TestPathBuilderResults:
+    def test_r32_result_rendered_when_match_played(self, engine):
+        from path_builder import build_path_data
+
+        # Portugal (2K) vs Croatia (2L) in match 83. Portugal wins.
+        result = _make_result(83, "Portugal", "Croatia", 2, 1)
+        st = _state_with_results(engine, {83: result})
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        assert "rounds" in path
+        r32_round = path["rounds"][0]
+        assert r32_round["stage"] == "Round of 32"
+        result_info = r32_round["result"]
+        assert result_info is not None
+        assert result_info["score"] == "Portugal 2–1 Croatia"
+        assert result_info["winner"] == "Portugal"
+
+    def test_r16_result_rendered_when_match_played(self, engine):
+        from path_builder import build_path_data
+
+        # Match 83 (R32): Portugal wins.
+        # Match 93 (R16): Portugal wins too.
+        r83 = _make_result(83, "Portugal", "Croatia", 1, 0)
+        r93 = _make_result(93, "Portugal", "Spain", 2, 1)
+        st = _state_with_results(engine, {83: r83, 93: r93})
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        stages = [r["stage"] for r in path["rounds"]]
+        assert "Round of 16" in stages
+        r16_round = next(r for r in path["rounds"] if r["stage"] == "Round of 16")
+        assert r16_round["result"] is not None
+        assert r16_round["result"]["winner"] == "Portugal"
+
+    def test_no_result_when_match_not_played(self, engine):
+        from path_builder import build_path_data
+
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine)
+        for rnd in path["rounds"]:
+            assert rnd["result"] is None
