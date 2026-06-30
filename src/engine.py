@@ -177,6 +177,64 @@ class FIFA2026BracketEngine:
             None,
         )
 
+    # ── Knockout winner/loser slot resolution ────────────────────────────────
+
+    def live_seed_to_team(
+        self, seed: str, state: Optional[TournamentState] = None
+    ) -> Optional[str]:
+        """Resolve a seed or W/L-slot to a concrete team name using live results.
+
+        - Regular seeds like "1E" or "3_ABCDF" fall through to seed_to_team.
+        - "W<mid>" resolves to the winner of the match with that id (if played).
+        - "L<mid>" resolves to the loser of the match with that id (if played).
+        Returns None if the slot is not yet determined.
+        """
+        st = state or self.state
+        if seed.startswith("W") or seed.startswith("L"):
+            try:
+                mid = int(seed[1:])
+            except ValueError:
+                return None
+            result = st.results.get(mid)
+            if result is None:
+                return None
+            return result.winner if seed.startswith("W") else result.loser
+        # Regular seed — use live state groups first, then engine cache.
+        team = st.seed_to_team(seed)
+        if team:
+            return team
+        return self.seed_to_team.get(seed)
+
+    def resolve_winner_slot(
+        self, winner_slot: str, state: Optional[TournamentState] = None
+    ) -> Optional[str]:
+        """Return the team name that won match *winner_slot* (e.g. "W74"),
+        or None if that match has not been played yet.
+        """
+        return self.live_seed_to_team(winner_slot, state)
+
+    def resolve_loser_slot(
+        self, loser_slot: str, state: Optional[TournamentState] = None
+    ) -> Optional[str]:
+        """Return the team name that lost match *loser_slot*.
+
+        Accepts both "W<mid>" (winner slot — extracts the loser from that match)
+        and "L<mid>" (loser slot) conventions.
+        Returns None if that match has not been played yet.
+        """
+        if loser_slot.startswith("W"):
+            # Caller passed a W-slot; they want the loser of that match.
+            try:
+                mid = int(loser_slot[1:])
+            except ValueError:
+                return None
+            st = state or self.state
+            result = st.results.get(mid)
+            if result is None:
+                return None
+            return result.loser
+        return self.live_seed_to_team(loser_slot, state)
+
     def match_info(self, mid: int) -> Dict:
         """Return match metadata for `mid`, overlaying ESPN R32 overrides.
 
