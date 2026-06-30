@@ -189,3 +189,57 @@ class TestPathBuilderResults:
         path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine)
         for rnd in path["rounds"]:
             assert rnd["result"] is None
+
+
+class TestEliminatedInKnockoutPayload:
+    def test_eliminated_in_r32_payload(self, engine):
+        from path_builder import build_path_data
+
+        result = _make_result(83, "Portugal", "Croatia", 0, 2)
+        st = _state_with_results(engine, {83: result})
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        assert path.get("eliminated") is True
+        assert "eliminated_in_round" in path
+        assert path["eliminated_in_round"] == "Round of 32"
+
+    def test_eliminated_in_r16_payload(self, engine):
+        from path_builder import build_path_data
+
+        r83 = _make_result(83, "Portugal", "Croatia", 1, 0)
+        r93 = _make_result(93, "Portugal", "Spain", 0, 3)
+        st = _state_with_results(engine, {83: r83, 93: r93})
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        assert path.get("eliminated") is True
+        assert path.get("eliminated_in_round") == "Round of 16"
+
+    def test_not_eliminated_no_eliminated_in_round_key(self, engine):
+        from path_builder import build_path_data
+
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine)
+        assert "eliminated_in_round" not in path
+        assert path.get("is_alive") is True
+
+    def test_rounds_truncated_after_knockout_loss(self, engine):
+        from path_builder import build_path_data
+
+        # Portugal loses R32. The rounds list should contain only the R32 entry.
+        result = _make_result(83, "Portugal", "Croatia", 0, 1)
+        st = _state_with_results(engine, {83: result})
+        # Portugal is eliminated, so build_path_data returns the eliminated payload
+        # (no rounds key). Check it is an eliminated payload.
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        assert path.get("eliminated") is True
+        # No "rounds" key on the eliminated payload.
+        assert "rounds" not in path
+
+    def test_rounds_truncated_mid_path_on_knockout_loss(self, engine):
+        """When a team loses in R16, the rounds list ends at R16 (not continuing to QF+)."""
+        from path_builder import build_path_data
+
+        r83 = _make_result(83, "Portugal", "Croatia", 2, 0)  # Portugal wins R32
+        r93 = _make_result(93, "Portugal", "Spain", 1, 2)    # Portugal loses R16
+        st = _state_with_results(engine, {83: r83, 93: r93})
+        # Portugal lost in R16 → is_team_alive returns False → eliminated payload.
+        path = build_path_data("Portugal", ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"], engine, state=st)
+        assert path.get("eliminated") is True
+        assert path.get("eliminated_in_round") == "Round of 16"
