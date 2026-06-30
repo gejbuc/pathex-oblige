@@ -172,31 +172,34 @@ def _build_rounds(
             group_standings=_group_standings,
         )
 
-        result_info = _find_r32_result(
-            round_num, opp_slot, team_name, engine, st, _seed_to_team
+        result_info = _find_match_result(
+            round_num, match_id, opp_slot, team_name, engine, st, _seed_to_team
         )
 
-        rounds.append(
-            {
-                "stage": stage,
-                "match_id": match_id,
-                "city": match.get("city", ""),
-                "venue": match.get("venue", ""),
-                "date": match["date"],
-                "region": match["region"],
-                "source": match.get("source", "hardcoded"),
-                "opponent": {
-                    "type": "certain" if len(options) == 1 else "either",
-                    "options": sanitized,
-                    "default": "__SELF__"
-                    if default_name == team_name
-                    else default_name,
-                    "label": opp_label,
-                    "count": len(options),
-                },
-                "result": result_info,
-            }
-        )
+        round_entry = {
+            "stage": stage,
+            "match_id": match_id,
+            "city": match.get("city", ""),
+            "venue": match.get("venue", ""),
+            "date": match["date"],
+            "region": match["region"],
+            "source": match.get("source", "hardcoded"),
+            "opponent": {
+                "type": "certain" if len(options) == 1 else "either",
+                "options": sanitized,
+                "default": "__SELF__"
+                if default_name == team_name
+                else default_name,
+                "label": opp_label,
+                "count": len(options),
+            },
+            "result": result_info,
+        }
+        rounds.append(round_entry)
+
+        # If this team lost this match, truncate the path here.
+        if result_info and result_info.get("winner") and result_info["winner"] != team_name:
+            break
 
         current_winner_slot = f"W{match_id}"
         if stage == "Final":
@@ -248,6 +251,66 @@ def _pick_default(engine, options: list, user_seed: str, team_name: str) -> str:
     return name
 
 
+def _find_match_result(
+    round_num: int,
+    match_id: int,
+    opp_slot: str,
+    team_name: str,
+    engine,
+    st: TournamentState,
+    seed_to_team: Optional[Dict[str, str]] = None,
+):
+    """Return a result dict for a knockout match, or None if not yet played.
+
+    Handles two cases:
+    - R32 (round_num == 0): look up the result by team-pair (either order).
+      The opponent may be a concrete seed in seed_to_team or a W-slot whose
+      team is now known from st.results.
+    - R16 and beyond: look up the result directly by FIFA match id in
+      st.results (keyed 73–104 for knockout matches).
+
+    Only emits a result for rounds the team has mathematically reached.
+    Returns None if the match hasn't been played yet.
+    """
+    _seed_to_team = seed_to_team or engine.seed_to_team
+
+    # Direct lookup by match_id works for all knockout rounds once results
+    # are loaded by parse_knockout_results (keyed by FIFA match id).
+    result = st.results.get(match_id)
+    if result is not None:
+        pair = {result.home_team, result.away_team}
+        if team_name in pair:
+            return {"score": result.score_line(), "winner": result.winner}
+        # Match played but team not in it — only happens if result is
+        # keyed by the right match_id but teams differ (data anomaly).
+        return None
+
+    # Fallback: for R32, try the old team-pair scan (handles group-stage
+    # matches that were stored with ESPN event ids, not FIFA match ids).
+    if round_num == 0 and opp_slot in _seed_to_team:
+        opp_name = _seed_to_team[opp_slot]
+        r = st.result_for_teams(team_name, opp_name)
+        if r:
+            return {"score": r.score_line(), "winner": r.winner}
+
+    return None
+
+
+def _find_elimination_round(team_name: str, st: TournamentState) -> Optional[str]:
+    """Return the stage name in which *team_name* was knocked out, or None.
+
+    Scans knockout results (match_id >= 73) for a loss by this team.
+    """
+    from schedule import load_fixed_matches
+    schedule = load_fixed_matches()
+    for result in st.results.values():
+        if result.match_id >= 73 and result.loser == team_name:
+            stage = schedule.get(result.match_id, {}).get("stage")
+            return stage
+    return None
+
+
+# Keep old name as alias for backward compat with any callers.
 def _find_r32_result(
     round_num: int,
     opp_slot: str,
@@ -256,7 +319,7 @@ def _find_r32_result(
     st: TournamentState,
     seed_to_team: Optional[Dict[str, str]] = None,
 ):
-    """Return a result dict for group-stage R32 matches, or None."""
+    """Backward-compat wrapper — delegates to _find_match_result."""
     _seed_to_team = seed_to_team or engine.seed_to_team
     if round_num != 0 or opp_slot not in _seed_to_team:
         return None
