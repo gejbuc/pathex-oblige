@@ -155,10 +155,15 @@ static/
 
 API endpoints:
 
-- `GET /api/path?team=<name>&view=top|full` — full knockout path
+- `GET /api/path?team=<name>&view=top|full&refresh=manual|auto` — full knockout path; `refresh=auto` re-fetches when data is older than 5 min
 - `GET /api/teams` — current standings for all 12 groups
 - `GET /api/rankings` — FIFA ranking map
-- `GET /api/staleness` — how fresh the data is
+- `GET /api/staleness` — how fresh the data is (includes `refresh_ttl_seconds`)
 - `GET /api/history` — recent snapshot list
 - `GET /api/diff?old=<id>&new=<id>` — what changed between two snapshots
 - `GET /api/refresh` — pull the latest from ESPN (returns 503 on failure)
+
+When a team is eliminated, `/api/path` returns `eliminated: true` and
+`eliminated_in_round: "Round of 32"` (or the relevant stage). When matches
+have been played, each round in `rounds` includes a `result` object with
+`score` and `winner`.
