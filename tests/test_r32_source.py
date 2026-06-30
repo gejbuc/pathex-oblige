@@ -365,3 +365,156 @@ class TestRefreshR32OverridesFailure:
         result = engine.refresh_r32_overrides()
         assert engine.r32_overrides == prior
         assert result == len(prior)
+
+
+# ── parse_knockout_results ────────────────────────────────────────────────────
+
+
+def _ko_event(eid, comp_a, comp_b, score_a, score_b, note, date="2026-07-04T18:00:00Z"):
+    """Build a completed knockout scoreboard event."""
+    return {
+        "id": eid,
+        "date": date,
+        "status": {"type": {"name": "STATUS_FULL_TIME"}},
+        "competitions": [
+            {
+                "altGameNote": note,
+                "venue": {"fullName": "Test Arena"},
+                "competitors": [
+                    {
+                        "homeAway": "home",
+                        "team": {"displayName": comp_a},
+                        "score": str(score_a),
+                    },
+                    {
+                        "homeAway": "away",
+                        "team": {"displayName": comp_b},
+                        "score": str(score_b),
+                    },
+                ],
+            }
+        ],
+    }
+
+
+class TestParseKnockoutResults:
+    """Tests for espn_parser.parse_knockout_results."""
+
+    def test_r32_completed_event_maps_to_fifa_match_id(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        # Match 73: 2A (Korea Republic) vs 2B (Bosnia and Herzegovina)
+        payload = {
+            "events": [
+                _ko_event("E73", "Korea Republic", "Bosnia and Herzegovina", 2, 1, "Round of 32"),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert 73 in results
+        r = results[73]
+        assert r.home_team == "Korea Republic"
+        assert r.away_team == "Bosnia and Herzegovina"
+        assert r.home_score == 2
+        assert r.away_score == 1
+        assert r.winner == "Korea Republic"
+
+    def test_r32_event_pending_status_ignored(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        event = _ko_event("E73", "Korea Republic", "Bosnia and Herzegovina", 0, 0, "Round of 32")
+        # Change status to in-progress — should be ignored.
+        event["status"]["type"]["name"] = "STATUS_IN_PROGRESS"
+        payload = {"events": [event]}
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert 73 not in results
+
+    def test_group_stage_event_ignored(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        # A completed group-stage event (no knockout note) should be skipped.
+        event = _ko_event("E1", "Germany", "Croatia", 3, 1, "Group E")
+        event["status"]["type"]["name"] = "STATUS_FULL_TIME"
+        payload = {"events": [event]}
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert not results
+
+    def test_r16_event_maps_to_first_unused_r16_mid(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        # Two completed R16 matches: maps to mids 89 and 90 (in order).
+        payload = {
+            "events": [
+                _ko_event("E89", "Germany", "Portugal", 1, 0, "Round of 16"),
+                _ko_event("E90", "Korea Republic", "France", 0, 2, "Round of 16"),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert 89 in results
+        assert 90 in results
+        assert results[89].winner == "Germany"
+        assert results[90].winner == "France"
+
+    def test_quarterfinal_note_variants_accepted(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        payload = {
+            "events": [
+                _ko_event("EQF1", "Germany", "France", 2, 1, "Quarterfinal"),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert any(r.winner == "Germany" for r in results.values())
+
+    def test_semifinal_note_variants_accepted(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        payload = {
+            "events": [
+                _ko_event("ESF1", "Brazil", "Argentina", 1, 0, "Semifinal"),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert any(r.winner == "Brazil" for r in results.values())
+
+    def test_final_note_accepted(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        payload = {
+            "events": [
+                _ko_event("E104", "Spain", "Germany", 1, 0, "Final"),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert any(r.winner == "Spain" for r in results.values())
+
+    def test_null_events_raises_fetch_error(self):
+        from fetcher import FetchError
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        with pytest.raises(FetchError):
+            parse_knockout_results({"events": None}, load_fixed_matches(), SAMPLE_STANDINGS)
+
+    def test_espn_alias_normalised(self):
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        # "United States" → "USA"; should still resolve to 2A-vs-2B match.
+        # 1D (USA) vs 3_BEFIJ is match 81.  Use placeholder to hit the R32 path.
+        payload = {
+            "events": [
+                _ko_event(
+                    "E73", "Korea Republic", "Bosnia-Herzegovina", 1, 0, "Round of 32"
+                ),
+            ]
+        }
+        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        assert 73 in results
+        assert results[73].away_team == "Bosnia and Herzegovina"
