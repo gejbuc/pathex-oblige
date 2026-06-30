@@ -70,6 +70,7 @@ def api_path(
     wildcards: str = Query("3A,3B,3C,3D,3E,3F,3G,3H"),
     collapse_wildcards: bool = Query(True),
     view: str = Query("top"),
+    refresh: str = Query("manual", description="'manual' (default) or 'auto' to re-fetch when stale"),
 ) -> JSONResponse:
     if view not in ("top", "full"):
         return JSONResponse(status_code=400,
@@ -78,6 +79,24 @@ def api_path(
     for d in ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"]:
         if d not in wc and len(wc) < 8:
             wc.append(d)
+
+    # Auto-refresh: re-fetch when data is older than REFRESH_TTL_SECONDS.
+    if refresh == "auto":
+        from path_builder import REFRESH_TTL_SECONDS
+        engine = get_engine()
+        if engine.state.age_seconds() > REFRESH_TTL_SECONDS:
+            try:
+                state = fetch_and_store()
+                engine.state = state
+                engine._rebuild_lookups()
+                engine.refresh_r32_overrides()
+            except FetchError as exc:
+                # Log but don't fail — serve the cached state.
+                import logging as _logging
+                _logging.getLogger(__name__).warning(
+                    "Auto-refresh failed, serving cached state: %s", exc
+                )
+
     return JSONResponse(build_path_data(team, wc, get_engine(),
                                         collapse_wildcards=collapse_wildcards, view=view))
 
