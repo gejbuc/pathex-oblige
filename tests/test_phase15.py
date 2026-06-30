@@ -103,3 +103,50 @@ class TestWinnerLoserSlotResolution:
         st = _state_with_results(engine, {73: result})
         assert engine.resolve_winner_slot("W73", st) is None
         assert engine.resolve_loser_slot("W73", st) is None
+
+
+class TestIsTeamAliveKnockout:
+    def test_alive_before_any_matches(self, engine):
+        assert engine.is_team_alive("Portugal", engine.state)
+
+    def test_alive_after_winning_r32(self, engine):
+        # Portugal is 2K; match 83 is 2K vs 2L (Portugal vs Panama/Croatia)
+        # Bootstrap: Croatia is 2L. Portugal wins.
+        result = _make_result(83, "Portugal", "Croatia", 2, 0)
+        st = _state_with_results(engine, {83: result})
+        assert engine.is_team_alive("Portugal", st)
+
+    def test_eliminated_after_losing_r32(self, engine):
+        # Portugal loses match 83.
+        result = _make_result(83, "Portugal", "Croatia", 0, 1)
+        st = _state_with_results(engine, {83: result})
+        assert not engine.is_team_alive("Portugal", st)
+
+    def test_eliminated_after_losing_r16(self, engine):
+        # Match 93 is W83 vs W84 (R16). Give Portugal a R32 win then R16 loss.
+        r83 = _make_result(83, "Portugal", "Croatia", 1, 0)
+        r93 = _make_result(93, "Portugal", "Spain", 0, 2)
+        st = _state_with_results(engine, {83: r83, 93: r93})
+        assert not engine.is_team_alive("Portugal", st)
+
+    def test_group_elimination_still_works(self, engine):
+        # 4th-place team with 3 games played → eliminated (group stage check).
+        # This tests the pre-existing group-stage path is unaffected.
+        import copy
+
+        st = copy.deepcopy(engine.state)
+        # Put Panama (4th in L) as having played 3 games with last place.
+        panama = "Panama"
+        s = st.standing_for(panama)
+        if s is not None:
+            s.played = 3
+        # Verify Panama is in last position (bootstrap draw order puts it 4th in L).
+        l_teams = st.groups.get("L", [])
+        if len(l_teams) >= 4 and l_teams[3] == panama:
+            assert not engine.is_team_alive(panama, st)
+
+    def test_away_team_loser_detected(self, engine):
+        # Away team loses: away_score < home_score.
+        result = _make_result(73, "Korea Republic", "Switzerland", 3, 1)
+        st = _state_with_results(engine, {73: result})
+        assert not engine.is_team_alive("Switzerland", st)
