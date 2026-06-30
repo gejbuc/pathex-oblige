@@ -99,9 +99,18 @@ Use the toggle below the path, or the URL: `?view=top` (default) or `?view=full`
 
 ## Where the Data Comes From
 
-Live standings and match results are pulled from ESPN's public API during the tournament. Before kickoff, the data comes from the official Dec 5 2025 draw.
+Live standings and match results — including R32 through Final scores — are
+pulled from ESPN's public API during the tournament. Before kickoff, the data
+comes from the official Dec 5 2025 draw.
 
-If the live fetch fails, the app tells you — it never silently shows stale data as if it were current. The last successful snapshot is still available, clearly marked as old.
+If the live fetch fails, the app tells you — it never silently shows stale data
+as if it were current. The last successful snapshot is still available, clearly
+marked as old.
+
+**Refresh cadence:** manual by default. Use `/api/refresh` to trigger an
+on-demand pull. Add `?refresh=auto` to `/api/path` for TTL-based auto-refresh
+(re-fetches when data is older than 5 minutes). Background timers are not
+enabled by default.
 
 ---
 
