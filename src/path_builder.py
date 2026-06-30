@@ -6,6 +6,12 @@ the single public function; it is also called by engine.resolve_path().
 
 Nothing here does I/O — it receives an engine and an optional state object
 and returns a plain dict.
+
+Refresh cadence (Phase 1.5)
+----------------------------
+Default: manual-only.  The caller may pass refresh=True to trigger a live
+ESPN fetch before building the path.  The API route also accepts
+?refresh=auto, which re-fetches when state.age_seconds() > REFRESH_TTL_SECONDS.
 """
 
 from __future__ import annotations
@@ -16,6 +22,9 @@ from flags import get_flag as _flag
 from models import TournamentState
 
 _DEFAULT_WILDCARDS = ["3A", "3B", "3C", "3D", "3E", "3F", "3G", "3H"]
+
+# Opt-in auto-refresh TTL: re-fetch when data is older than this many seconds.
+REFRESH_TTL_SECONDS = 300  # 5 minutes
 
 
 def build_path_data(
