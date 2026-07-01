@@ -501,18 +501,20 @@ class TestParseKnockoutResults:
         results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
         assert not results
 
-    def test_r16_event_maps_to_first_unused_r16_mid(self):
+    def test_r16_event_maps_to_correct_mid_via_w_slot_resolution(self):
         from espn_parser import parse_knockout_results
         from schedule import load_fixed_matches
 
-        # Two completed R16 matches: maps to mids 89 and 90 (in order).
+        # R16: match 89 = W74 vs W77 = Germany vs Portugal
+        #      match 90 = W73 vs W75 = Korea Republic vs France
+        # Both R32 parents must be present so W-slots resolve.
         payload = {
-            "events": [
+            "events": _full_r32_events() + [
                 _ko_event("E89", "Germany", "Portugal", 1, 0, "Round of 16"),
                 _ko_event("E90", "Korea Republic", "France", 0, 2, "Round of 16"),
             ]
         }
-        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+        results = parse_knockout_results(payload, load_fixed_matches(), _R16_STANDINGS)
         assert 89 in results
         assert 90 in results
         assert results[89].winner == "Germany"
@@ -522,37 +524,74 @@ class TestParseKnockoutResults:
         from espn_parser import parse_knockout_results
         from schedule import load_fixed_matches
 
+        # QF match 97 = W89 vs W90 = Germany vs France (given our R32+R16 chain)
         payload = {
-            "events": [
+            "events": _full_r32_events() + [
+                _ko_event("E89", "Germany", "Portugal", 1, 0, "Round of 16"),
+                _ko_event("E90", "Korea Republic", "France", 0, 2, "Round of 16"),
                 _ko_event("EQF1", "Germany", "France", 2, 1, "Quarterfinal"),
             ]
         }
-        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
+
+        results = parse_knockout_results(payload, load_fixed_matches(), _R16_STANDINGS)
         assert any(r.winner == "Germany" for r in results.values())
 
     def test_semifinal_note_variants_accepted(self):
         from espn_parser import parse_knockout_results
         from schedule import load_fixed_matches
 
+        # SF match 101 = W97 vs W98. Build up the full chain:
+        # R32 → R16 (89,90,93,94) → QF (97,98) → SF
+        r16_extras = [
+            _ko_event("E89", "Germany",     "Portugal",     1, 0, "Round of 16"),
+            _ko_event("E90", "Korea Republic", "France",    0, 2, "Round of 16"),
+            _ko_event("E93", "Denmark",     "Spain",        0, 1, "Round of 16"),
+            _ko_event("E94", "USA",         "Argentina",    1, 2, "Round of 16"),
+        ]
+        qf_extras = [
+            _ko_event("EQF1", "Germany", "France",    2, 1, "Quarterfinal"),
+            _ko_event("EQF2", "Spain",   "Argentina", 1, 0, "Quarterfinal"),
+        ]
         payload = {
-            "events": [
-                _ko_event("ESF1", "Brazil", "Argentina", 1, 0, "Semifinal"),
+            "events": _full_r32_events() + r16_extras + qf_extras + [
+                _ko_event("ESF1", "Germany", "Spain", 1, 0, "Semifinal"),
             ]
         }
-        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
-        assert any(r.winner == "Brazil" for r in results.values())
+        results = parse_knockout_results(payload, load_fixed_matches(), _R16_STANDINGS)
+        assert any(r.winner == "Germany" for r in results.values())
 
     def test_final_note_accepted(self):
         from espn_parser import parse_knockout_results
         from schedule import load_fixed_matches
 
+        # Build the full chain up to the Final (match 104 = W101 vs W102)
+        r16_extras = [
+            _ko_event("E89", "Germany",       "Portugal",     1, 0, "Round of 16"),
+            _ko_event("E90", "Korea Republic", "France",      0, 2, "Round of 16"),
+            _ko_event("E91", "Brazil",         "Belgium",     2, 0, "Round of 16"),
+            _ko_event("E92", "Mexico",         "Italy",       1, 0, "Round of 16"),
+            _ko_event("E93", "Denmark",        "Spain",       0, 1, "Round of 16"),
+            _ko_event("E94", "USA",            "Argentina",   1, 2, "Round of 16"),
+            _ko_event("E95", "Netherlands",    "Canada",      2, 1, "Round of 16"),
+            _ko_event("E96", "England",        "Türkiye",     2, 0, "Round of 16"),
+        ]
+        qf_extras = [
+            _ko_event("EQF1", "Germany",     "France",     2, 1, "Quarterfinal"),
+            _ko_event("EQF2", "Spain",       "Argentina",  1, 0, "Quarterfinal"),
+            _ko_event("EQF3", "Brazil",      "Mexico",     3, 0, "Quarterfinal"),
+            _ko_event("EQF4", "Netherlands", "England",    1, 2, "Quarterfinal"),
+        ]
+        sf_extras = [
+            _ko_event("ESF1", "Germany", "Spain",    1, 0, "Semifinal"),
+            _ko_event("ESF2", "Brazil",  "England",  2, 1, "Semifinal"),
+        ]
         payload = {
-            "events": [
-                _ko_event("E104", "Spain", "Germany", 1, 0, "Final"),
+            "events": _full_r32_events() + r16_extras + qf_extras + sf_extras + [
+                _ko_event("E104", "Germany", "Brazil", 1, 0, "Final"),
             ]
         }
-        results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
-        assert any(r.winner == "Spain" for r in results.values())
+        results = parse_knockout_results(payload, load_fixed_matches(), _R16_STANDINGS)
+        assert any(r.winner == "Germany" for r in results.values())
 
     def test_null_events_raises_fetch_error(self):
         from fetcher import FetchError
