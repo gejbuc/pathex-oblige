@@ -680,3 +680,69 @@ class TestParseKnockoutResults:
         r90 = results[90]
         assert frozenset([r90.home_team, r90.away_team]) == frozenset(["Korea Republic", "France"])
         assert r90.winner == "France"
+
+
+# ── Live ESPN name spellings ──────────────────────────────────────────
+
+
+class TestLiveEspnNameSpellings:
+    """Every name ESPN currently sends in the standings must resolve to a
+    canonical team name from teams.json via normalize_name().
+
+    These are the actual displayName values observed from the live ESPN
+    standings endpoint as of the 2026 tournament. If ESPN changes a spelling,
+    this test will catch it before it silently drops a team from standings.
+    """
+
+    # Canonical names from data/teams.json
+    CANONICAL = {
+        "Mexico", "Korea Republic", "Czech Republic", "South Africa",
+        "Canada", "Switzerland", "Bosnia and Herzegovina", "Qatar",
+        "Brazil", "Morocco", "Scotland", "Haiti",
+        "USA", "Australia", "Paraguay", "Türkiye",
+        "Germany", "Côte d'Ivoire", "Ecuador", "Curaçao",
+        "Netherlands", "Japan", "Sweden", "Tunisia",
+        "Egypt", "IR Iran", "Belgium", "New Zealand",
+        "Spain", "Uruguay", "Cape Verde", "Saudi Arabia",
+        "France", "Norway", "Senegal", "Iraq",
+        "Argentina", "Austria", "Algeria", "Jordan",
+        "Colombia", "Portugal", "DR Congo", "Uzbekistan",
+        "England", "Ghana", "Croatia", "Panama",
+    }
+
+    # All displayName values observed from live ESPN standings (June 2026).
+    LIVE_ESPN_NAMES = [
+        "Algeria", "Argentina", "Australia", "Austria", "Belgium",
+        "Bosnia-Herzegovina", "Brazil", "Canada", "Cape Verde", "Colombia",
+        "Congo DR", "Croatia", "Curaçao", "Czechia", "Ecuador", "Egypt",
+        "England", "France", "Germany", "Ghana", "Haiti", "Iran", "Iraq",
+        "Ivory Coast", "Japan", "Jordan", "Mexico", "Morocco", "Netherlands",
+        "New Zealand", "Norway", "Panama", "Paraguay", "Portugal", "Qatar",
+        "Saudi Arabia", "Scotland", "Senegal", "South Africa", "South Korea",
+        "Spain", "Sweden", "Switzerland", "Tunisia", "Türkiye",
+        "United States", "Uruguay", "Uzbekistan",
+    ]
+
+    def test_all_live_espn_names_resolve_to_canonical(self):
+        from espn_parser import normalize_name
+
+        missing = [
+            (name, normalize_name(name))
+            for name in self.LIVE_ESPN_NAMES
+            if normalize_name(name) not in self.CANONICAL
+        ]
+        assert not missing, (
+            f"These ESPN names don't resolve to a canonical team:\n"
+            + "\n".join(f"  {raw!r} -> {norm!r}" for raw, norm in missing)
+        )
+
+    def test_live_names_cover_all_48_canonical_teams(self):
+        """Every canonical team must be reachable from at least one ESPN spelling."""
+        from espn_parser import normalize_name
+
+        reached = {normalize_name(n) for n in self.LIVE_ESPN_NAMES}
+        unreachable = self.CANONICAL - reached
+        assert not unreachable, (
+            f"These canonical teams have no ESPN spelling in the live list:\n"
+            + "\n".join(f"  {t!r}" for t in sorted(unreachable))
+        )
