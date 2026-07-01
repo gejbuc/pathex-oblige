@@ -344,7 +344,30 @@ class TestMatchInfoOverlay:
 
 
 class TestRefreshR32OverridesFailure:
-    def test_prior_overrides_preserved_on_network_error(self, monkeypatch, engine):
+    def test_prior_overrides_preserved_on_parse_error(self, engine):
+        """When the scoreboard payload is structurally broken, prior overrides
+        are left untouched and the override count is returned unchanged.
+        """
+        prior = {
+            74: {
+                "slots": ("1E", "3A"),
+                "venue": "X",
+                "date": "June 29",
+                "source": "espn",
+            }
+        }
+        engine.r32_overrides = dict(prior)
+
+        # Pass a payload that will raise FetchError inside parse_r32_scoreboard.
+        broken_payload = {"events": None}
+        result = engine.refresh_r32_overrides(broken_payload)
+        assert engine.r32_overrides == prior
+        assert result == len(prior)
+
+    def test_prior_overrides_preserved_on_legacy_network_error(self, monkeypatch, engine):
+        """When refresh_r32_overrides() is called with no payload (legacy path),
+        a network error leaves prior overrides intact.
+        """
         from fetcher import FetchError
 
         prior = {
@@ -362,7 +385,7 @@ class TestRefreshR32OverridesFailure:
 
         monkeypatch.setattr("fetcher._get", boom)
 
-        result = engine.refresh_r32_overrides()
+        result = engine.refresh_r32_overrides()  # no payload → legacy fetch path
         assert engine.r32_overrides == prior
         assert result == len(prior)
 
