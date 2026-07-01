@@ -1056,11 +1056,11 @@ class TestStandingsRankParsing:
         }
         groups, standings = parse_standings(raw)
         # Group order must be by rank (1..4), not by array position.
-        assert groups["A"] == ["Mexico", "South Africa", "Korea Republic", "Czechia"]
+        assert groups["A"] == ["Mexico", "South Africa", "Korea Republic", "Czech Republic"]
         assert standings["1A"].name == "Mexico"
         assert standings["2A"].name == "South Africa"
         assert standings["3A"].name == "Korea Republic"
-        assert standings["4A"].name == "Czechia"
+        assert standings["4A"].name == "Czech Republic"
 
     def test_missing_rank_stat_falls_back_to_array_order(self):
         """If no rank stat is present, preserve array order so we don't crash."""
