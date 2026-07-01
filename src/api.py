@@ -22,12 +22,8 @@ from db import _DEFAULT_DB_PATH as _DB_PATH
 from engine import FIFA2026BracketEngine, _DataLoadError
 from fetcher import FetchError, fetch_and_store
 from flags import get_flag as _flag
-from path_builder import build_path_data  # re-exported for backward-compat imports
+from path_builder import build_path_data
 
-
-def _build_path_data_compat(team, wildcards, **kwargs):
-    """Backward-compat wrapper: calls build_path_data with the module engine."""
-    return build_path_data(team, wildcards, get_engine(), **kwargs)
 
 _ROOT = Path(__file__).parent.parent
 _STATIC = _ROOT / "static"
@@ -86,10 +82,10 @@ def api_path(
         engine = get_engine()
         if engine.state.age_seconds() > REFRESH_TTL_SECONDS:
             try:
-                state = fetch_and_store()
+                state, r32_overrides = fetch_and_store()
                 engine.state = state
                 engine._rebuild_lookups()
-                engine.refresh_r32_overrides()
+                engine.refresh_r32_overrides(r32_overrides)
             except FetchError as exc:
                 # Log but don't fail — serve the cached state.
                 import logging as _logging
@@ -133,7 +129,7 @@ def api_rankings() -> JSONResponse:
 def api_refresh() -> JSONResponse:
     """Fetch live ESPN data, write a new snapshot, hot-swap the engine state."""
     try:
-        state = fetch_and_store()
+        state, r32_overrides = fetch_and_store()
     except FetchError as exc:
         return JSONResponse(status_code=503, content={
             "error": str(exc), "type": "fetch_failed",
@@ -142,12 +138,12 @@ def api_refresh() -> JSONResponse:
     engine = get_engine()
     engine.state = state
     engine._rebuild_lookups()
-    r32_count = engine.refresh_r32_overrides()
+    engine.refresh_r32_overrides(r32_overrides)
     return JSONResponse({
         "ok": True, "snapshot_id": state.snapshot_id, "source": state.source,
         "data_age_display": state.age_display(),
         "groups_loaded": len(state.groups), "results_loaded": len(state.results),
-        "r32_overrides": r32_count,
+        "r32_overrides": len(r32_overrides),
     })
 
 
