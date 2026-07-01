@@ -1,16 +1,12 @@
 """
-r32_source.py — Fetch R32 fixture data from ESPN scoreboard.
+r32_source.py — Parse R32 fixture data from ESPN scoreboard responses.
 
-The R32 bracket has 16 matches. Once FIFA finalizes the wildcard allocation
-(typically the day after the last group-stage match), ESPN's scoreboard
-events for the R32 window will reflect real team names instead of placeholders.
-This module fetches those events, parses each side into our seed format
-("1E", "2C", "3_ABCDF"), and matches them against the hardcoded schedule.
+Network I/O is NOT here — fetcher.py owns the HTTP calls and passes the
+already-fetched scoreboard payload to parse_r32_scoreboard().
 
-The result is an *override* dict: {fifa_match_id: {slots, date, venue, source}}.
-Where overrides are unavailable, callers fall back to schedule.py.
-
-Network I/O is here. Parsing is here. Schedule matching is here.
+This module owns:
+  - _candidate_seeds()      resolve a competitor display name to bracket seeds
+  - parse_r32_scoreboard()  map scoreboard events to {fifa_match_id: override_dict}
 """
 
 from __future__ import annotations
@@ -24,9 +20,6 @@ from typing import Dict, List, Optional, Tuple
 from fetcher import FetchError
 
 logger = logging.getLogger(__name__)
-
-
-# ── Public types ──────────────────────────────────────────────────────────────
 
 # An R32 override is {fifa_match_id: {"slots": (seed_a, seed_b), ...}}.
 R32Override = Dict[int, Dict]
@@ -194,19 +187,3 @@ def parse_r32_scoreboard(raw: dict, group_standings: Dict[str, list]) -> R32Over
 
     return overrides
 
-
-# ── Fetcher ───────────────────────────────────────────────────────────────────
-
-
-def fetch_r32_overrides(
-    group_standings: Dict[str, list],
-) -> R32Override:
-    """Fetch live R32 overrides from ESPN.
-
-    Returns {} if no R32 events are found (group stage still in progress).
-    Raises FetchError on network failure.
-    """
-    from fetcher import _get, _scoreboard_url
-
-    raw = _get(_scoreboard_url())
-    return parse_r32_scoreboard(raw, group_standings)
