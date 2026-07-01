@@ -46,6 +46,7 @@ _ESPN_NAME_MAP: Dict[str, str] = {
     "Congo DR": "DR Congo",
     "Democratic Republic of Congo": "DR Congo",
     "Curacao": "Curaçao",
+    "Czechia": "Czech Republic",
 }
 
 
