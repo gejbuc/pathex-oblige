@@ -420,6 +420,43 @@ def _ko_event(eid, comp_a, comp_b, score_a, score_b, note, date="2026-07-04T18:0
     }
 
 
+def _full_r32_events():
+    """Return a complete set of 16 R32 scoreboard events.
+
+    Teams chosen to match SAMPLE_STANDINGS so seed-candidate resolution works.
+    Winners determine the W-slot → team mapping used by R16+ tests.
+
+    W73=Korea Republic, W74=Germany,   W75=France,    W76=Brazil,
+    W77=Portugal,       W78=Belgium,   W79=Mexico,    W80=Italy,
+    W81=USA,            W82=Argentina, W83=Denmark,   W84=Spain,
+    W85=Canada,         W86=Netherlands, W87=Group K Winner→England,
+    W88=Group D 2nd→Türkiye
+    """
+    return [
+        _ko_event("E73", "Korea Republic", "Bosnia and Herzegovina", 2, 0, "Round of 32"),
+        _ko_event("E74", "Germany", "Third Place Group A/B/C/D/F", 3, 1, "Round of 32"),
+        _ko_event("E75", "France", "Morocco", 1, 0, "Round of 32"),
+        _ko_event("E76", "Brazil", "Norway", 2, 1, "Round of 32"),
+        _ko_event("E77", "Portugal", "Third Place Group C/D/F/G/H", 2, 0, "Round of 32"),
+        _ko_event("E78", "Croatia", "Belgium", 0, 1, "Round of 32"),
+        _ko_event("E79", "Mexico", "Third Place Group C/E/F/H/I", 1, 0, "Round of 32"),
+        _ko_event("E80", "Italy", "Third Place Group E/H/I/J/K", 3, 0, "Round of 32"),
+        _ko_event("E81", "USA", "Third Place Group B/E/F/I/J", 2, 0, "Round of 32"),
+        _ko_event("E82", "Argentina", "Third Place Group A/E/H/I/J", 1, 0, "Round of 32"),
+        _ko_event("E83", "Denmark", "Ukraine", 2, 1, "Round of 32"),
+        _ko_event("E84", "Spain", "Senegal", 3, 0, "Round of 32"),
+        _ko_event("E85", "Canada", "Third Place Group E/F/G/I/J", 1, 0, "Round of 32"),
+        _ko_event("E86", "Netherlands", "Uruguay", 2, 0, "Round of 32"),
+        _ko_event("E87", "Group K Winner", "Third Place Group D/E/I/J/L", 1, 0, "Round of 32"),
+        _ko_event("E88", "Group D 2nd Place", "Group G 2nd Place", 2, 1, "Round of 32"),
+    ]
+
+
+# R16 standings extend SAMPLE_STANDINGS with group I so Portugal resolves.
+_R16_STANDINGS = dict(SAMPLE_STANDINGS)
+_R16_STANDINGS["I"] = ["Portugal", "Belgium", "Iran", "Uzbekistan"]
+
+
 class TestParseKnockoutResults:
     """Tests for espn_parser.parse_knockout_results."""
 
