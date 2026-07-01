@@ -235,10 +235,12 @@ def parse_knockout_results(
 ) -> "Dict[int, MatchResult]":
     """Parse ESPN scoreboard JSON for completed knockout matches (R32–Final).
 
-    Matches each completed event to a FIFA match id (73–104) from *schedule*
-    using team-name resolution.  For R32 events the same seed-candidate logic
-    from r32_source is used; for R16+ we do a direct team-name pair lookup
-    against the schedule's winner-slot chain.
+    For R32 events: uses seed-candidate matching (same logic as r32_source).
+    For R16 and beyond: resolves W-slots to concrete team names using the
+    R32 results already parsed in this same call, then matches each event's
+    team pair to the unique schedule entry whose slots resolve to those teams.
+    This is exact — no positional heuristics — so out-of-order ESPN responses
+    produce correct results.
 
     Returns a dict keyed by FIFA match id (int), same type as state.results.
     Non-fatal: events that cannot be matched are logged and skipped.
@@ -250,37 +252,48 @@ def parse_knockout_results(
 
     results: Dict[int, MatchResult] = {}
 
-    # Build a lookup: frozenset of {slot_a, slot_b} → match_id for all knockout
-    # matches (73–104).  For R32 this lets us match seed-placeholder pairs;
-    # for R16+ slots are W-tokens which we cannot match directly from team names.
-    # Instead we build a separate team-name→match_id map for R16+ by relying on
-    # the concrete winner resolution done by the caller (passed in schedule).
-    # Strategy: for each completed R16+ event, try to find the unique match whose
-    # *stage* matches and whose *slots* are W-tokens we haven't yet consumed.
-    # Since only one team can win each W-slot, a completed event with two known
-    # team names uniquely determines the match id — we look for the schedule entry
-    # at the same stage that hasn't already been matched.
-    #
-    # Simpler approach used here: build a (stage → list of mids) map, then for
-    # each completed event match it to the unused mid in that stage whose slot
-    # pair is consistent with the teams present (we can check winner-slot
-    # transitivity in the caller, but for now a first-unused heuristic is correct
-    # once we consume events in match-id order).
-
     r32_pair_to_mid: Dict[frozenset, int] = {
         frozenset(info["slots"]): mid
         for mid, info in schedule.items()
         if 73 <= mid <= 88
     }
 
-    stage_to_mids: Dict[str, List[int]] = {}
-    for mid, info in schedule.items():
-        if mid > 88:
-            stage_to_mids.setdefault(info["stage"], []).append(mid)
-    for mids in stage_to_mids.values():
-        mids.sort()
-
     matched_mids: set = set()
+
+    def _resolve_slot(slot: str) -> Optional[str]:
+        """Resolve a W-slot to a concrete team name using results parsed so far.
+
+        Walks the chain recursively: W89 → winner of match 89 → already in
+        results if that match has been processed. Returns None if the chain
+        is not yet resolved (match not played or not yet parsed).
+        """
+        if not slot.startswith("W"):
+            # Concrete seed — look up in group_standings.
+            for grp, teams in group_standings.items():
+                for pos, team in enumerate(teams, 1):
+                    if f"{pos}{grp}" == slot:
+                        return team
+            return None
+        try:
+            mid = int(slot[1:])
+        except ValueError:
+            return None
+        r = results.get(mid)
+        if r is None:
+            return None
+        return r.winner
+
+    def _teams_for_mid(mid: int) -> Optional[frozenset]:
+        """Return the frozenset of {team_a, team_b} for a schedule match,
+        resolving W-slots through already-parsed results. Returns None if
+        either slot is not yet resolved.
+        """
+        s1, s2 = schedule[mid]["slots"]
+        t1 = _resolve_slot(s1)
+        t2 = _resolve_slot(s2)
+        if t1 is None or t2 is None:
+            return None
+        return frozenset([t1, t2])
 
     try:
         events = raw.get("events", [])
@@ -357,46 +370,37 @@ def parse_knockout_results(
                         away_name,
                     )
                     continue
-                matched_mids.add(matched_mid)
-                results[matched_mid] = MatchResult(
-                    match_id=matched_mid,
-                    home_team=home_name,
-                    away_team=away_name,
-                    home_score=home_score,
-                    away_score=away_score,
-                    played_at=played_at,
-                )
-                continue
 
-            # ── R16 and beyond: match by stage + team-name pair ───────────
-            # Determine the ESPN stage label from the note.
-            espn_stage = None
-            for kw, canonical_stage in _KNOCKOUT_NOTE_STAGES.items():
-                if kw in note:
-                    espn_stage = canonical_stage
-                    break
-            if espn_stage is None:
-                continue
+            # ── R16 and beyond: resolve via W-slot team-name lookup ───────
+            else:
+                espn_stage = None
+                for kw, canonical_stage in _KNOCKOUT_NOTE_STAGES.items():
+                    if kw in note:
+                        espn_stage = canonical_stage
+                        break
+                if espn_stage is None:
+                    continue
 
-            candidate_mids = [
-                mid
-                for mid in stage_to_mids.get(espn_stage, [])
-                if mid not in matched_mids
-            ]
-            if not candidate_mids:
-                logger.warning(
-                    "Knockout parser: no unmatched %s match for %s vs %s",
-                    espn_stage,
-                    home_name,
-                    away_name,
-                )
-                continue
+                event_pair = frozenset([home_name, away_name])
+                matched_mid = None
+                for mid, info in schedule.items():
+                    if info["stage"] != espn_stage or mid in matched_mids:
+                        continue
+                    resolved = _teams_for_mid(mid)
+                    if resolved == event_pair:
+                        matched_mid = mid
+                        break
 
-            # For the first unmatched mid at this stage, accept the match.
-            # The schedule lists matches in bracket order; ESPN events arrive
-            # roughly in match-id order too, so the first-available heuristic
-            # is correct in practice.
-            matched_mid = candidate_mids[0]
+                if matched_mid is None:
+                    logger.warning(
+                        "Knockout parser: %s event %s (%s vs %s) not matched "
+                        "(W-slots may not be resolved yet)",
+                        espn_stage,
+                        event.get("id"),
+                        home_name,
+                        away_name,
+                    )
+                    continue
             matched_mids.add(matched_mid)
             results[matched_mid] = MatchResult(
                 match_id=matched_mid,
