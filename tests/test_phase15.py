@@ -297,7 +297,7 @@ class TestApiRefreshAuto:
 
         def mock_fetch_and_store(**_kwargs):
             fetched.append(True)
-            return engine.state  # return same state to avoid side effects
+            return engine.state, {}  # return same state with empty overrides
 
         monkeypatch.setattr("api.fetch_and_store", mock_fetch_and_store)
 
