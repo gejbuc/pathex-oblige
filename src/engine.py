@@ -252,19 +252,35 @@ class FIFA2026BracketEngine:
             info["source"] = "espn"
         return info
 
-    def refresh_r32_overrides(self) -> int:
-        """Fetch live R32 fixtures from ESPN and store as overrides.
+    def refresh_r32_overrides(self, scoreboard_raw: Optional[Dict] = None) -> int:
+        """Parse R32 fixture overrides from a scoreboard payload.
 
-        Returns the number of matches successfully overridden. Network or
-        parse errors are caught and logged; on failure the existing overrides
-        are left untouched.
+        `scoreboard_raw` is the already-fetched ESPN scoreboard dict — no
+        network call is made here. If None, falls back to fetching directly
+        (legacy path, avoided in normal operation).
+
+        Returns the number of matches successfully overridden. Parse errors
+        are caught and logged; on failure the existing overrides are left
+        untouched.
         """
-        from r32_source import fetch_r32_overrides
+        from r32_source import parse_r32_scoreboard
+
+        if scoreboard_raw is None:
+            # Legacy fallback: fetch the scoreboard ourselves. This path
+            # exists so callers that haven't been updated yet still work,
+            # but it makes a redundant network call. Prefer passing
+            # scoreboard_raw from an already-completed fetch_and_store().
+            from fetcher import FetchError, _get, _scoreboard_url
+            try:
+                scoreboard_raw = _get(_scoreboard_url())
+            except FetchError as exc:
+                logger.warning("R32 override fetch failed: %s", exc)
+                return len(self.r32_overrides)
 
         try:
-            overrides = fetch_r32_overrides(self.group_standings)
+            overrides = parse_r32_scoreboard(scoreboard_raw, self.group_standings)
         except Exception as exc:
-            logger.warning("R32 override fetch failed: %s", exc)
+            logger.warning("R32 override parse failed: %s", exc)
             return len(self.r32_overrides)
         self.r32_overrides = overrides
         return len(overrides)
