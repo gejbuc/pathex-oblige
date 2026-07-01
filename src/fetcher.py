@@ -1,18 +1,24 @@
 """
 fetcher.py — Live data fetcher for 2026 World Cup standings + results.
 
-Network I/O lives here. Parsing lives in espn_parser.py.
+Network I/O lives here. Parsing lives in espn_parser.py and r32_source.py.
 
 Primary source : ESPN free public API (no key required)
-Fallback policy: FAIL LOUDLY during the tournament (MAP.md Phase 1).
-  "Fallback during the tournament should fail loudly, not silently substitute
-   the December 2025 draw order."
+Fallback policy: FAIL LOUDLY during the tournament.
+
+Two ESPN calls per refresh:
+  1. /standings  → group standings
+  2. /scoreboard → match results (group-stage + knockout) AND R32 slot overrides
+
+R32 overrides are parsed from the same scoreboard payload as results, so
+there is no second network call. fetch_live_state() returns both the
+TournamentState and the R32 overrides dict as a tuple.
 
 Usage
 -----
     from fetcher import fetch_and_store
-    state = fetch_and_store()              # fetch ESPN → DB → return state
-    state = fetch_and_store(dry_run=True)  # fetch but skip DB write
+    state, r32_overrides = fetch_and_store()
+    state, r32_overrides = fetch_and_store(dry_run=True)
 """
 
 from __future__ import annotations
@@ -85,33 +91,30 @@ def _scoreboard_url() -> str:
 
 # ── Public interface ──────────────────────────────────────────────────────────
 
-def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState:
+def fetch_live_state(existing_aliases: Optional[Dict] = None) -> tuple:
     """Fetch standings + results from ESPN. Does NOT write to the DB.
+
+    Returns (TournamentState, r32_overrides) where r32_overrides is a dict
+    of {fifa_match_id: override_dict} parsed from the same scoreboard payload.
 
     Raises FetchError on network or parse failure.
     `existing_aliases` preserves team aliases that ESPN doesn't return.
-
-    Fetches both group-stage and knockout results from the scoreboard in a
-    single HTTP call.  Group results (ESPN event id keys) and knockout
-    results (FIFA match id keys 73–104) are merged into a single dict; the
-    knockout results take precedence for any id overlap since they are keyed
-    by FIFA match id while group results use ESPN event ids (different
-    namespaces in practice, but the merge is explicit for correctness).
     """
     from espn_parser import parse_knockout_results, parse_standings, parse_scoreboard
+    from r32_source import parse_r32_scoreboard
     from schedule import load_fixed_matches
 
     logger.info("Fetching standings from ESPN...")
     standings_raw = _get(_ESPN_STANDINGS_URL)
-
     groups, standings = parse_standings(standings_raw)
 
     results: Dict = {}
+    r32_overrides: Dict = {}
     logger.info("Fetching scoreboard from ESPN...")
     try:
         scoreboard_raw = _get(_scoreboard_url())
         results = parse_scoreboard(scoreboard_raw)
-        # Merge knockout results (R32–Final keyed by FIFA match id 73–104).
+        # Knockout results (R32–Final keyed by FIFA match id 73–104).
         try:
             knockout = parse_knockout_results(
                 scoreboard_raw, load_fixed_matches(), groups
@@ -119,10 +122,15 @@ def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState
             results.update(knockout)
         except FetchError as exc:
             logger.warning("Knockout result parse failed (group results still usable): %s", exc)
+        # R32 slot overrides — parsed from the same payload, no second HTTP call.
+        try:
+            r32_overrides = parse_r32_scoreboard(scoreboard_raw, groups)
+        except FetchError as exc:
+            logger.warning("R32 override parse failed (schedule defaults will be used): %s", exc)
     except FetchError as exc:
         logger.warning("Scoreboard fetch failed (standings still usable): %s", exc)
 
-    return TournamentState(
+    state = TournamentState(
         snapshot_id=0,
         fetched_at=datetime.now(timezone.utc),
         source="espn",
@@ -131,16 +139,17 @@ def fetch_live_state(existing_aliases: Optional[Dict] = None) -> TournamentState
         standings=standings,
         results=results,
     )
+    return state, r32_overrides
 
 
 def fetch_and_store(
     dry_run: bool = False,
     db_path: Optional[Path] = None,
-) -> TournamentState:
+) -> tuple:
     """Fetch live state and persist it to the DB.
 
-    Returns the new TournamentState (snapshot_id set unless dry_run=True).
-    Raises FetchError on failure — callers must not silently fall back.
+    Returns (TournamentState, r32_overrides). snapshot_id is set on the state
+    unless dry_run=True. Raises FetchError on failure.
     """
     from db import _DEFAULT_DB_PATH, load_latest_state, write_snapshot
     resolved = db_path or _DEFAULT_DB_PATH
@@ -153,10 +162,10 @@ def fetch_and_store(
     except Exception:
         pass
 
-    state = fetch_live_state(existing_aliases=aliases)
+    state, r32_overrides = fetch_live_state(existing_aliases=aliases)
 
     if not dry_run:
         state.snapshot_id = write_snapshot(state, db_path=resolved)
         logger.info("Snapshot %d written (source=%s)", state.snapshot_id, state.source)
 
-    return state
+    return state, r32_overrides
