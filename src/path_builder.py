@@ -315,21 +315,3 @@ def _find_elimination_round(team_name: str, st: TournamentState) -> Optional[str
     return None
 
 
-# Keep old name as alias for backward compat with any callers.
-def _find_r32_result(
-    round_num: int,
-    opp_slot: str,
-    team_name: str,
-    engine,
-    st: TournamentState,
-    seed_to_team: Optional[Dict[str, str]] = None,
-):
-    """Backward-compat wrapper — delegates to _find_match_result."""
-    _seed_to_team = seed_to_team or engine.seed_to_team
-    if round_num != 0 or opp_slot not in _seed_to_team:
-        return None
-    opp_name = _seed_to_team[opp_slot]
-    result = st.result_for_teams(team_name, opp_name)
-    if result:
-        return {"score": result.score_line(), "winner": result.winner}
-    return None
