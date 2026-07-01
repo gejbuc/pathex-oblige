@@ -192,12 +192,12 @@ def main() -> None:
 
         print("  → Fetching live data from ESPN...")
         try:
-            state = fetch_and_store()
+            state, r32_overrides = fetch_and_store()
             print(
                 f"  ✓ Snapshot {state.snapshot_id} written ({len(state.results)} results)\n"
             )
             engine = FIFA2026BracketEngine(state)
-            r32_count = engine.refresh_r32_overrides()
+            r32_count = engine.refresh_r32_overrides(r32_overrides)
             if r32_count:
                 print(f"  ✓ Loaded {r32_count} R32 fixtures from ESPN\n")
         except FetchError as exc:
