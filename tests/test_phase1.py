@@ -774,7 +774,7 @@ class TestApiPhase1:
         fresh.snapshot_id = 42
         fresh.results[1] = MatchResult(1, "Brazil", "Morocco", 3, 0)
 
-        monkeypatch.setattr(api_mod, "fetch_and_store", lambda **kw: fresh)
+        monkeypatch.setattr(api_mod, "fetch_and_store", lambda **kw: (fresh, {}))
         r = api_client.get("/api/refresh")
         assert r.status_code == 200
         data = r.json()
@@ -863,7 +863,7 @@ class TestFetcherFailureSematics:
             return real_standings_payload
 
         with patch("fetcher._get", side_effect=_mock_get):
-            state = fetcher.fetch_live_state()
+            state, _ = fetcher.fetch_live_state()
         # Standings loaded despite scoreboard failure
         assert "A" in state.groups
         assert state.results == {}
