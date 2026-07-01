@@ -617,3 +617,66 @@ class TestParseKnockoutResults:
         results = parse_knockout_results(payload, load_fixed_matches(), SAMPLE_STANDINGS)
         assert 73 in results
         assert results[73].away_team == "Bosnia and Herzegovina"
+
+    def test_r16_out_of_order_events_match_correctly(self):
+        """R16 events arriving in reverse order must still map to the right
+        FIFA match ids. The old positional heuristic would assign match 90
+        to the team pair that belongs to match 89 and vice-versa.
+
+        Schedule:
+          Match 73: Korea Republic vs Bosnia (R32) → Korea Republic wins
+          Match 74: Germany vs Scotland (R32)      → Germany wins
+          Match 75: France vs Morocco (R32)        → France wins
+          Match 76: Brazil vs Norway (R32)         → Brazil wins
+          Match 89: W74 vs W77 → Germany vs Portugal (R16)
+          Match 90: W73 vs W75 → Korea Republic vs France (R16)
+
+        ESPN sends R16 events in reverse order: match 90 first, then 89.
+        The parser must still assign 89 → Germany/Portugal, 90 → KR/France.
+        """
+        from espn_parser import parse_knockout_results
+        from schedule import load_fixed_matches
+
+        # We need standings that match the teams used below.
+        standings = dict(SAMPLE_STANDINGS)
+        standings["I"] = ["Portugal", "Belgium", "Iran", "Uzbekistan"]
+
+        payload = {
+            "events": [
+                # R32 results — needed so W-slots resolve
+                _ko_event("E73", "Korea Republic", "Bosnia and Herzegovina", 2, 0, "Round of 32"),
+                _ko_event("E74", "Germany", "Third Place Group A/B/C/D/F", 3, 1, "Round of 32"),
+                _ko_event("E75", "France", "Morocco", 1, 0, "Round of 32"),
+                _ko_event("E76", "Brazil", "Norway", 2, 1, "Round of 32"),
+                _ko_event("E77", "Portugal", "Third Place Group C/D/F/G/H", 2, 0, "Round of 32"),
+                _ko_event("E78", "Croatia", "Belgium", 0, 1, "Round of 32"),
+                _ko_event("E79", "Mexico", "Third Place Group C/E/F/H/I", 1, 0, "Round of 32"),
+                _ko_event("E80", "Italy", "Third Place Group E/H/I/J/K", 3, 0, "Round of 32"),
+                _ko_event("E81", "USA", "Third Place Group B/E/F/I/J", 2, 0, "Round of 32"),
+                _ko_event("E82", "Argentina", "Third Place Group A/E/H/I/J", 1, 0, "Round of 32"),
+                _ko_event("E83", "Denmark", "Ukraine", 2, 1, "Round of 32"),
+                _ko_event("E84", "Spain", "Senegal", 3, 0, "Round of 32"),
+                _ko_event("E85", "Canada", "Third Place Group E/F/G/I/J", 1, 0, "Round of 32"),
+                _ko_event("E86", "Netherlands", "Uruguay", 2, 0, "Round of 32"),
+                _ko_event("E87", "Group K Winner", "Third Place Group D/E/I/J/L", 1, 0, "Round of 32"),
+                _ko_event("E88", "Group D 2nd Place", "Group G 2nd Place", 2, 1, "Round of 32"),
+                # R16 events — deliberately out of order (90 before 89)
+                # Match 90 = W73 vs W75 = Korea Republic vs France
+                _ko_event("E90", "Korea Republic", "France", 1, 2, "Round of 16"),
+                # Match 89 = W74 vs W77 = Germany vs Portugal
+                _ko_event("E89", "Germany", "Portugal", 2, 0, "Round of 16"),
+            ]
+        }
+
+        results = parse_knockout_results(payload, load_fixed_matches(), standings)
+
+        assert 89 in results, "Match 89 (Germany vs Portugal) must be present"
+        assert 90 in results, "Match 90 (Korea Republic vs France) must be present"
+
+        r89 = results[89]
+        assert frozenset([r89.home_team, r89.away_team]) == frozenset(["Germany", "Portugal"])
+        assert r89.winner == "Germany"
+
+        r90 = results[90]
+        assert frozenset([r90.home_team, r90.away_team]) == frozenset(["Korea Republic", "France"])
+        assert r90.winner == "France"
