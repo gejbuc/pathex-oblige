@@ -52,9 +52,12 @@ class MatchResult:
     home_score: int
     away_score: int
     played_at: Optional[datetime] = None  # UTC
+    winner_override: Optional[str] = None  # set for extra-time / penalty winners
 
     @property
     def winner(self) -> Optional[str]:
+        if self.winner_override is not None:
+            return self.winner_override
         if self.home_score > self.away_score:
             return self.home_team
         if self.away_score > self.home_score:
@@ -69,7 +72,10 @@ class MatchResult:
         return self.away_team if w == self.home_team else self.home_team
 
     def score_line(self) -> str:
-        return f"{self.home_team} {self.home_score}–{self.away_score} {self.away_team}"
+        line = f"{self.home_team} {self.home_score}–{self.away_score} {self.away_team}"
+        if self.winner_override is not None and self.home_score == self.away_score:
+            line += " (pens)"
+        return line
 
 
 @dataclass
