@@ -1286,7 +1286,49 @@
                 if (e.key === "Enter") loadPath();
             });
 
-            boot();
+            // ── Auto-poll staleness strip ───────────────────────────────────────────────────
+            // Matches the server-side REFRESH_TTL_SECONDS (5 min). Keeps the freshness
+            // chip current and re-renders the current path when new data arrives.
+            let _lastSnapshotId = null;
+            async function pollStaleness() {
+                try {
+                    const r = await fetch("/api/staleness");
+                    if (!r.ok) return;
+                    const s = await r.json();
+
+                    // Update the header chip text/age regardless.
+                    await loadStaleness();
+
+                    // If the snapshot changed (background refresh fired), re-render.
+                    if (
+                        _lastSnapshotId !== null &&
+                        s.snapshot_id !== _lastSnapshotId
+                    ) {
+                        await reloadTeams();
+                        const team = document.getElementById(
+                            "teamSelect",
+                        ).value;
+                        if (team) await loadPath();
+                    }
+                    _lastSnapshotId = s.snapshot_id;
+                } catch (e) {
+                    // Silently ignore — server may be temporarily unreachable.
+                }
+            }
+
+            boot().then(async () => {
+                // Capture the initial snapshot id so we can detect background refreshes.
+                try {
+                    const r = await fetch("/api/staleness");
+                    if (r.ok) {
+                        const s = await r.json();
+                        _lastSnapshotId = s.snapshot_id;
+                    }
+                } catch (_) {}
+                // Poll every 30 seconds: fast enough to feel live, cheap enough to
+                // leave running all day without hammering the server.
+                setInterval(pollStaleness, 30_000);
+            });
         </script>
     </body>
 </html>
