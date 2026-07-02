@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 # Bump this when the schema changes — triggers automatic migration.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 DDL = """
 PRAGMA journal_mode = WAL;
@@ -39,14 +39,15 @@ CREATE TABLE IF NOT EXISTS standings (
 );
 
 CREATE TABLE IF NOT EXISTS results (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id),
-    match_id    INTEGER NOT NULL,
-    home_team   TEXT    NOT NULL,
-    away_team   TEXT    NOT NULL,
-    home_score  INTEGER NOT NULL,
-    away_score  INTEGER NOT NULL,
-    played_at   TEXT
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id  INTEGER NOT NULL REFERENCES snapshots(id),
+    match_id     INTEGER NOT NULL,
+    home_team    TEXT    NOT NULL,
+    away_team    TEXT    NOT NULL,
+    home_score   INTEGER NOT NULL,
+    away_score   INTEGER NOT NULL,
+    played_at    TEXT,
+    winner_team  TEXT
 );
 
 CREATE TABLE IF NOT EXISTS aliases (
@@ -61,6 +62,11 @@ CREATE INDEX IF NOT EXISTS idx_results_snapshot   ON results(snapshot_id);
 CREATE INDEX IF NOT EXISTS idx_aliases_snapshot   ON aliases(snapshot_id);
 """
 
+# Incremental migrations: version → SQL to apply when upgrading FROM that version.
+_MIGRATIONS = {
+    3: "ALTER TABLE results ADD COLUMN winner_team TEXT;",
+}
+
 
 def open_db(db_path: Path) -> sqlite3.Connection:
     """Open (or create) the DB at `db_path`, run migrations, return connection."""
@@ -73,7 +79,15 @@ def open_db(db_path: Path) -> sqlite3.Connection:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version < SCHEMA_VERSION:
+    if version < 1:
         conn.executescript(DDL)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
+        return
+    # Incremental migrations for versions > 1.
+    for target_version in range(version + 1, SCHEMA_VERSION + 1):
+        sql = _MIGRATIONS.get(target_version)
+        if sql:
+            conn.executescript(sql)
+        conn.execute(f"PRAGMA user_version = {target_version}")
         conn.commit()
