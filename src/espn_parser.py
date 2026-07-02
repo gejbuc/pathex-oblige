@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from fetcher import FetchError
 from models import MatchResult, TeamStanding
@@ -133,22 +133,46 @@ def parse_standings(raw: dict) -> Tuple[Dict[str, List[str]], Dict[str, TeamStan
     return groups, standings
 
 
-# ── Scoreboard parser ─────────────────────────────────────────────────────────
+# ── Completed-match status names ─────────────────────────────────────────────
+
+# ESPN uses STATUS_FULL_TIME for normal 90-min results and STATUS_FINAL_PEN
+# for matches decided by a penalty shootout. Both mean the match is over.
+_COMPLETED_STATUSES = {"STATUS_FULL_TIME", "STATUS_FINAL_PEN"}
+
+
+def _is_completed(event: dict) -> bool:
+    return event.get("status", {}).get("type", {}).get("name") in _COMPLETED_STATUSES
+
+
+def _penalty_winner(competitors: list, home_name: str, away_name: str,
+                    status_name: str) -> Optional[str]:
+    """Return the winner's canonical name for a penalty shootout, or None.
+
+    ESPN sets ``winner: true`` on the winning competitor for STATUS_FINAL_PEN.
+    Falls back to None (scores decide) for STATUS_FULL_TIME.
+    """
+    if status_name != "STATUS_FINAL_PEN":
+        return None
+    for c in competitors:
+        if c.get("winner"):
+            raw = c.get("team", {}).get("displayName", "")
+            name = normalize_name(raw)
+            return name if name else None
+    return None
 
 
 def parse_scoreboard(raw: dict) -> Dict[int, MatchResult]:
     """Parse ESPN scoreboard JSON into completed MatchResult objects.
 
+    Accepts STATUS_FULL_TIME and STATUS_FINAL_PEN (penalty shootout).
     Non-fatal: partial parse failures are logged and skipped.
     Returns an empty dict if nothing is completed yet.
     """
     results: Dict[int, MatchResult] = {}
     try:
         for event in raw.get("events", []):
-            if (
-                event.get("status", {}).get("type", {}).get("name")
-                != "STATUS_FULL_TIME"
-            ):
+            status_name = event.get("status", {}).get("type", {}).get("name", "")
+            if status_name not in _COMPLETED_STATUSES:
                 continue
             competitions = event.get("competitions", [{}])
             if not competitions:
@@ -190,6 +214,9 @@ def parse_scoreboard(raw: dict) -> Dict[int, MatchResult]:
                     home_score=home_score,
                     away_score=away_score,
                     played_at=played_at,
+                    winner_override=_penalty_winner(
+                        competitors, home_name, away_name, status_name
+                    ),
                 )
     except (KeyError, TypeError) as exc:
         logger.warning("Scoreboard parse partial failure: %s", exc)
@@ -308,7 +335,7 @@ def parse_knockout_results(
 
             # Only process completed matches.
             status_name = event.get("status", {}).get("type", {}).get("name", "")
-            if status_name != "STATUS_FULL_TIME":
+            if status_name not in _COMPLETED_STATUSES:
                 continue
 
             note = comp.get("altGameNote", "") or ""
@@ -409,6 +436,9 @@ def parse_knockout_results(
                 home_score=home_score,
                 away_score=away_score,
                 played_at=played_at,
+                winner_override=_penalty_winner(
+                    competitors, home_name, away_name, status_name
+                ),
             )
 
     except (KeyError, TypeError, AttributeError) as exc:
