@@ -384,6 +384,13 @@ class FIFA2026BracketEngine:
         # Pre-tournament (no games played yet) → alive.
         if played == 0:
             return True
+        # Once wildcards are fully resolved, a 3rd-place team that didn't make
+        # the top-8 is eliminated regardless of points vs their group's 3rd.
+        if live_pos == 3 and played == 3 and self.is_wildcard_resolved(st):
+            third_seed = f"3{group}"
+            wc_map = self.actual_wildcard_map(st)
+            if third_seed not in wc_map.values():
+                return False
         # Mid-tournament math: can the team still reach 3rd place?
         remaining = 3 - played
         max_reachable = standing.points + remaining * 3
