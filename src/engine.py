@@ -359,8 +359,10 @@ class FIFA2026BracketEngine:
             return False
         # ── Knockout elimination check ────────────────────────────────────
         # If the team has lost any knockout match (R32–Final), it's out.
+        # FIFA knockout match IDs are 73–104 (from schedule.py). ESPN group-stage
+        # event IDs are in the 760xxx range and must NOT be treated as knockouts.
         for result in st.results.values():
-            if result.match_id >= 73:
+            if 73 <= result.match_id <= 104:
                 if result.loser == team_name:
                     return False
         # Resolve the team to its CURRENT group/position from the live state,
