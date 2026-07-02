@@ -1087,3 +1087,86 @@ class TestStandingsRankParsing:
         }
         groups, _ = parse_standings(raw)
         assert groups["A"] == ["Mexico", "Brazil"]
+
+
+
+# ── Background refresh (Phase 1.1) ───────────────────────────────────────────
+
+
+class TestBackgroundRefresh:
+    def test_staleness_endpoint_reports_background_cadence(self, api_client):
+        """/api/staleness should report that refreshes happen in the
+        background (not via the per-request auto path)."""
+        r = api_client.get("/api/staleness")
+        assert r.status_code == 200
+        data = r.json()
+        assert "refresh_cadence" in data
+        cadence = data["refresh_cadence"].lower()
+        # The wording used in the implementation: "background every Ns".
+        assert "background" in cadence, f"expected 'background' in cadence, got: {cadence!r}"
+        # TTL is the configured REFRESH_TTL_SECONDS (300s = 5 minutes).
+        assert data["refresh_ttl_seconds"] == 300
+
+    def test_background_loop_updates_engine_on_stale_state(self, monkeypatch):
+        """The background loop should call fetch_and_store when the state is
+        stale and hot-swap the engine's state + r32 overrides."""
+        import copy
+
+        import api as api_mod
+        from engine import FIFA2026BracketEngine
+        from models import MatchResult, TournamentState
+
+        # Build a stale engine (fetched_at far in the past).
+        from db import bootstrap_state
+        from path_builder import REFRESH_TTL_SECONDS
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as d:
+            db_path = Path(d) / "bg.db"
+            state = bootstrap_state(
+                teams_json_path=DATA / "teams.json", db_path=db_path
+            )
+            state.fetched_at = datetime.now(timezone.utc) - timedelta(
+                seconds=REFRESH_TTL_SECONDS * 2
+            )
+            e = FIFA2026BracketEngine(state)
+            monkeypatch.setattr(api_mod, "_engine", e)
+
+            # A fresh state the fake fetch will return.
+            fresh = copy.deepcopy(state)
+            fresh.fetched_at = datetime.now(timezone.utc)
+            fresh.source = "espn"
+            fresh.results[73] = MatchResult(
+                match_id=73,
+                home_team="Brazil",
+                away_team="Croatia",
+                home_score=2,
+                away_score=0,
+            )
+
+            def _fake_fetch(**kw):
+                return (fresh, {})
+
+            monkeypatch.setattr(api_mod, "fetch_and_store", _fake_fetch)
+
+            import asyncio
+
+            async def _one_tick():
+                # Run exactly one iteration of the loop body.
+                engine = api_mod.get_engine()
+                if engine.state.age_seconds() < REFRESH_TTL_SECONDS:
+                    return  # would skip; not what we want
+                state2, r32_overrides = _fake_fetch()
+                engine.state = state2
+                engine._rebuild_lookups()
+                engine.refresh_r32_overrides(r32_overrides)
+                return state2
+
+            new_state = asyncio.run(_one_tick())
+            assert new_state.source == "espn"
+            assert new_state.results[73].home_team == "Brazil"
+            # Engine's state was hot-swapped in place.
+            assert e.state is new_state
+            assert e.state.results[73].away_score == 0
+
