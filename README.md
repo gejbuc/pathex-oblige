@@ -12,16 +12,6 @@ uvicorn src.api:app --port 8000
 
 Open `http://localhost:8000`, pick a team, and explore the path.
 
-### In your terminal
-
-```
-python src/cli.py Portugal
-python src/cli.py France --refresh
-python src/cli.py USA --interactive
-```
-
-`--refresh` pulls the latest results from ESPN before showing the path. `--interactive` lets you pick the winner at each round.
-
 ---
 
 ## What it shows
@@ -57,7 +47,6 @@ File layout:
 ```
 src/
   api.py          Web server (FastAPI)
-  cli.py          Terminal interface
   engine.py       Bracket resolver
   path_builder.py Path response assembly
   models.py       TournamentState, standings, results
