@@ -63,6 +63,7 @@ def build_path_data(
     if not engine.is_team_alive(team, st):
         # Determine which round the team was eliminated in, if applicable.
         eliminated_in_round = _find_elimination_round(team_name, st)
+        eliminated_by, elimination_score = _find_eliminator(team_name, st)
         payload: dict = {
             "error": f"{team_name} has been eliminated from the tournament.",
             "team": team_name,
@@ -71,6 +72,10 @@ def build_path_data(
         }
         if eliminated_in_round:
             payload["eliminated_in_round"] = eliminated_in_round
+        if eliminated_by:
+            payload["eliminated_by"] = eliminated_by
+        if elimination_score:
+            payload["elimination_score"] = elimination_score
         return payload
 
     # When 8+ groups are finished, the wildcard set is determined: use the
@@ -314,5 +319,20 @@ def _find_elimination_round(team_name: str, st: TournamentState) -> Optional[str
             stage = schedule.get(result.match_id, {}).get("stage")
             return stage
     return None
+
+
+def _find_eliminator(
+    team_name: str, st: TournamentState
+) -> tuple[Optional[str], Optional[str]]:
+    """Return (eliminator_name, score_line) for a knocked-out team, or (None, None).
+
+    Scans knockout results (FIFA match_id 73–104) for the match in which
+    *team_name* appears as the loser.  Returns the winner's name and the
+    formatted score.  ESPN group-stage event IDs (760xxx range) are excluded.
+    """
+    for result in st.results.values():
+        if 73 <= result.match_id <= 104 and result.loser == team_name:
+            return result.winner, result.score_line()
+    return None, None
 
 
