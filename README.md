@@ -31,7 +31,7 @@ Each round card shows the opponent, city, date, and score if the match has been 
 
 Live standings and results are pulled from ESPN's public API (no key needed). Each successful fetch is written as a snapshot to a local SQLite database. If a live fetch fails, the app serves the last known state and tells you — it never silently shows stale data as current.
 
-Refresh is manual by default. Hit the Refresh button in the UI or pass `--refresh` in the CLI to pull the latest.
+The page refreshes data automatically every 5 minutes. Hit the Refresh button to force an immediate pull.
 
 ---
 
