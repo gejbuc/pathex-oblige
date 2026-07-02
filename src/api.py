@@ -9,7 +9,10 @@ Run:
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -22,14 +25,53 @@ from db import _DEFAULT_DB_PATH as _DB_PATH
 from engine import FIFA2026BracketEngine, _DataLoadError
 from fetcher import FetchError, fetch_and_store
 from flags import get_flag as _flag
-from path_builder import build_path_data
+from path_builder import REFRESH_TTL_SECONDS, build_path_data
 
+_logger = logging.getLogger(__name__)
 
 _ROOT = Path(__file__).parent.parent
 _STATIC = _ROOT / "static"
 _STATIC.mkdir(exist_ok=True)
 
-app = FastAPI(title="2026 World Cup Path Explorer", version="2.0.0")
+
+# ── Background refresh task ───────────────────────────────────────────────────
+
+async def _background_refresh_loop() -> None:
+    """Poll every REFRESH_TTL_SECONDS; hot-swap the engine state when stale."""
+    while True:
+        await asyncio.sleep(REFRESH_TTL_SECONDS)
+        engine = get_engine()
+        if engine.state.age_seconds() < REFRESH_TTL_SECONDS:
+            # Already fresh (e.g. a manual /api/refresh just ran).
+            continue
+        try:
+            state, r32_overrides = fetch_and_store()
+            engine.state = state
+            engine._rebuild_lookups()
+            engine.refresh_r32_overrides(r32_overrides)
+            _logger.info(
+                "Background refresh: snapshot %d written (%d results).",
+                state.snapshot_id,
+                len(state.results),
+            )
+        except FetchError as exc:
+            _logger.warning("Background refresh failed, keeping cached state: %s", exc)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    task = asyncio.create_task(_background_refresh_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="2026 World Cup Path Explorer", version="2.0.0", lifespan=_lifespan)
 
 
 @app.exception_handler(_DataLoadError)
@@ -179,7 +221,7 @@ def api_staleness() -> JSONResponse:
         "is_live": st.is_live, "results_count": len(st.results),
         "wildcard_combos_remaining": engine.wildcard_combos_remaining(st),
         "refresh_ttl_seconds": REFRESH_TTL_SECONDS,
-        "refresh_cadence": "manual (use ?refresh=auto on /api/path for TTL-based auto-refresh)",
+        "refresh_cadence": f"background every {REFRESH_TTL_SECONDS}s; manual via /api/refresh",
     })
 
 
