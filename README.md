@@ -23,7 +23,9 @@ The path adapts to wherever the tournament is right now:
 - **Once wildcards are resolved** — each slot maps to a real team, and the bracket reflects the actual draw.
 - **During the knockout rounds** — played results appear on the relevant round card, and eliminated teams show who knocked them out and in which round.
 
-Each round card shows the opponent, city, date, and score if the match has been played. For future rounds, it shows every possible opponent — one for R16, two for QF, four for SF, eight for the Final — with the highest-ranked option shown by default. Toggle to see the full set.
+Each round card shows the opponent, city, date, and score if the match has been played. For future rounds it shows every possible opponent — one for R16, two for QF, four for SF, eight for the Final — with the highest-ranked option shown by default. Toggle to see the full set.
+
+Eliminated teams stay in the dropdown so you can look up how far any team got and who knocked them out.
 
 ---
 
