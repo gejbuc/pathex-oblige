@@ -1284,3 +1284,206 @@ class TestEliminationMessages:
         winner, score = _find_eliminator("Brazil", real_state)
         assert winner is None
         assert score is None
+
+
+# ── Penalty shootout results (Unreleased) ────────────────────────────────────
+
+
+class TestPenaltyShootoutResults:
+    def _pen_event(
+        self,
+        eid,
+        home,
+        away,
+        home_score,
+        away_score,
+        home_winner=False,
+        away_winner=False,
+        status="STATUS_FINAL_PEN",
+    ):
+        """Build a single ESPN event dict for a penalty-shootout match."""
+        return {
+            "id": str(eid),
+            "date": "2026-07-01T20:00:00Z",
+            "status": {"type": {"name": status}},
+            "competitions": [
+                {
+                    "competitors": [
+                        {
+                            "homeAway": "home",
+                            "score": home_score,
+                            "winner": home_winner,
+                            "team": {"displayName": home},
+                        },
+                        {
+                            "homeAway": "away",
+                            "score": away_score,
+                            "winner": away_winner,
+                            "team": {"displayName": away},
+                        },
+                    ]
+                }
+            ],
+        }
+
+    def test_parse_scoreboard_accepts_status_final_pen(self):
+        """parse_scoreboard must accept STATUS_FINAL_PEN events and emit a MatchResult."""
+        from espn_parser import parse_scoreboard
+
+        raw = {
+            "events": [
+                self._pen_event(
+                    "501", "Morocco", "Netherlands", 1, 1,
+                    home_winner=True,
+                )
+            ]
+        }
+        results = parse_scoreboard(raw)
+        assert 501 in results
+        r = results[501]
+        assert r.home_team == "Morocco"
+        assert r.away_team == "Netherlands"
+        assert r.home_score == 1
+        assert r.away_score == 1
+
+    def test_penalty_winner_is_correct(self):
+        """MatchResult.winner should be the team ESPN flagged with winner=true."""
+        from models import MatchResult
+
+        r = MatchResult(
+            match_id=501,
+            home_team="Morocco",
+            away_team="Netherlands",
+            home_score=1,
+            away_score=1,
+            winner_override="Morocco",
+        )
+        assert r.winner == "Morocco"
+        # In a 1-1 draw without an override, the default would be None.
+        plain = MatchResult(
+            match_id=502,
+            home_team="Morocco",
+            away_team="Netherlands",
+            home_score=1,
+            away_score=1,
+        )
+        assert plain.winner is None
+
+    def test_penalty_score_line_includes_pens(self):
+        """score_line() should append '(pens)' when winner_override is set
+        and the 90-min score was level."""
+        from models import MatchResult
+
+        r = MatchResult(
+            match_id=501,
+            home_team="Morocco",
+            away_team="Netherlands",
+            home_score=1,
+            away_score=1,
+            winner_override="Morocco",
+        )
+        line = r.score_line()
+        assert "Morocco" in line
+        assert "Netherlands" in line
+        assert "(pens)" in line
+
+    def test_penalty_winner_override_set(self):
+        """Parser should set winner_override on the MatchResult for a penalty match."""
+        from espn_parser import parse_scoreboard
+
+        raw = {
+            "events": [
+                self._pen_event(
+                    "502", "Paraguay", "Germany", 2, 2,
+                    away_winner=True,
+                )
+            ]
+        }
+        results = parse_scoreboard(raw)
+        r = results[502]
+        # ESPN flagged Germany as winner; override should be 'Germany'.
+        assert r.winner_override == "Germany"
+        # And MatchResult.winner should also return Germany even though
+        # the 90-min score was level.
+        assert r.winner == "Germany"
+
+    def test_normal_match_has_no_winner_override(self):
+        """A normal STATUS_FULL_TIME match (no penalty) must have winner_override=None."""
+        from espn_parser import parse_scoreboard
+
+        raw = {
+            "events": [
+                self._pen_event(
+                    "503", "Brazil", "Croatia", 2, 1,
+                    home_winner=True,
+                    status="STATUS_FULL_TIME",
+                )
+            ]
+        }
+        results = parse_scoreboard(raw)
+        r = results[503]
+        assert r.winner_override is None
+        # Winner should still come from the score.
+        assert r.winner == "Brazil"
+
+    def test_is_team_alive_uses_penalty_winner(self):
+        """is_team_alive must respect winner_override for penalty matches.
+        Netherlands lost their R32 on penalties to Morocco; the engine
+        must therefore report them as eliminated."""
+        from engine import FIFA2026BracketEngine
+        from models import MatchResult
+
+        e = FIFA2026BracketEngine.__new__(FIFA2026BracketEngine)
+        # Minimal state: no groups, no results — except Netherlands' penalty loss.
+        e.state = None  # not used for knockout check
+        e.seed_to_team = {}
+        e.team_to_seed = {}
+        e.matches_2026 = {73: {"slots": ("2A", "3_ABCDF")}}
+        e.r32_overrides = {}
+        e._wildcard_to_top_seed = {}
+        e.wildcard_matrix = []
+        e._wildcard_lookup = {}
+        e.team_rank = {}
+        e._rank_default = 9999
+
+        class _StubState:
+            def __init__(self):
+                self.results = {
+                    73: MatchResult(
+                        match_id=73,
+                        home_team="Morocco",
+                        away_team="Netherlands",
+                        home_score=1,
+                        away_score=1,
+                        winner_override="Morocco",
+                    )
+                }
+
+        st = _StubState()
+        # The Netherlands lost on penalties → engine considers them out.
+        assert e.is_team_alive("Netherlands", st) is False
+
+    def test_db_round_trips_winner_override(self, tmp_db, bootstrapped_state):
+        """Writing a result with winner_override and reading it back must
+        preserve the override value."""
+        import copy
+
+        from db import bootstrap_state, load_latest_state, write_snapshot
+        from models import MatchResult
+
+        state, db_path = bootstrapped_state
+        new_state = copy.deepcopy(state)
+        new_state.source = "espn"
+        new_state.results[73] = MatchResult(
+            match_id=73,
+            home_team="Morocco",
+            away_team="Netherlands",
+            home_score=1,
+            away_score=1,
+            winner_override="Morocco",
+        )
+        write_snapshot(new_state, db_path=db_path)
+        loaded = load_latest_state(db_path)
+        assert loaded.results[73].winner_override == "Morocco"
+        # And the score line should carry the (pens) marker.
+        assert "(pens)" in loaded.results[73].score_line()
