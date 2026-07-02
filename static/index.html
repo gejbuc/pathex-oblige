@@ -140,6 +140,45 @@
                 color: var(--muted);
             }
 
+            /* ── Result badge on played round cards ── */
+            .result-wrap {
+                margin-top: 6px;
+            }
+            .result-score {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                background: #0a2a1a;
+                border: 1px solid rgba(16, 185, 129, 0.35);
+                border-radius: 999px;
+                padding: 3px 10px;
+                font-size: 0.82rem;
+                font-weight: 700;
+                color: var(--green);
+                letter-spacing: 0.01em;
+            }
+            .result-score.lost {
+                background: #2a0a0a;
+                border-color: rgba(239, 68, 68, 0.35);
+                color: var(--red);
+            }
+            .result-label {
+                font-size: 0.68rem;
+                font-weight: 600;
+                letter-spacing: 0.06em;
+                text-transform: uppercase;
+                color: var(--muted);
+                margin-bottom: 3px;
+            }
+
+            /* ── Played card gets a subtle settled look ── */
+            .round-card.played {
+                opacity: 0.88;
+            }
+            .round-card.played:hover {
+                opacity: 1;
+            }
+
             /* ── Empty-state for team dropdown ── */
             .empty-state {
                 margin: 24px 0;
@@ -905,21 +944,39 @@
                         short: round.stage,
                         cls: "r32",
                     };
+                    const hasResult = round.result && round.result.score;
+                    const won =
+                        hasResult && round.result.winner === data.team;
+                    const lost =
+                        hasResult &&
+                        round.result.winner &&
+                        round.result.winner !== data.team;
+
                     const oppHtml = renderOpponent(
                         round.opponent,
                         data.team,
                         data.view === "full",
+                        hasResult,
                     );
 
+                    const resultHtml = hasResult
+                        ? `
+        <div class="result-wrap">
+          <div class="result-label">${won ? "Won" : lost ? "Lost" : "Draw"}</div>
+          <div class="result-score ${lost ? "lost" : ""}">${round.result.score}</div>
+        </div>`
+                        : "";
+
                     html += `
-      <div class="round-card ${meta.cls}">
+      <div class="round-card ${meta.cls}${hasResult ? " played" : ""}">
         <div class="stage-badge">
-          <span class="stage-emoji">${meta.emoji}</span>
+          <span class="stage-emoji">${hasResult ? (won ? "✅" : lost ? "❌" : "🤝") : meta.emoji}</span>
           <span class="stage-name">${meta.short}</span>
         </div>
         <div class="opponent-wrap">
-          <div class="vs-label">vs</div>
+          ${hasResult ? "" : `<div class="vs-label">vs</div>`}
           ${oppHtml}
+          ${resultHtml}
         </div>
         <div class="location-wrap">
           <div class="city">${round.city}</div>
@@ -1023,12 +1080,7 @@
             }
 
             // ── Render a single round's opponent block ─────────────────────────────────────
-            // Renders:
-            //   - the big "default" name (top FIFA rank)
-            //   - a "N opponents" count chip
-            //   - either: an "X or Y or Z..." list (view=full), or a "▾ show all" toggle
-            //     (view=top)
-            function renderOpponent(opp, userTeam, isFull) {
+            function renderOpponent(opp, userTeam, isFull, hasResult) {
                 const options = (opp.options || []).slice();
                 const defaultName = opp.default;
                 const count = options.length;
@@ -1039,15 +1091,25 @@
                         /[&<>"']/g,
                         (c) =>
                             ({
-                                "&": "&amp;",
-                                "<": "&lt;",
-                                ">": "&gt;",
-                                '"': "&quot;",
+                                "&": "&",
+                                "<": "<",
+                                ">": ">",
+                                '"': """,
                                 "'": "&#39;",
                             })[c],
                     );
 
-                // Build the chips. `__SELF__` means "the user themselves".
+                // On played rounds: just show the opponent name — no chip list,
+                // no count badge, no toggle. The result block carries the score.
+                if (hasResult) {
+                    const label =
+                        defaultName === "__SELF__"
+                            ? `<div class="opponent-name self">(mirror match)</div>`
+                            : `<div class="opponent-name">${escape(defaultName)}</div>`;
+                    return label;
+                }
+
+                // Build the chips.
                 const chipHtml = options
                     .map((name) => {
                         if (name === "__SELF__") {
