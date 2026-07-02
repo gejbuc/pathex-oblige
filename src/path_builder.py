@@ -304,12 +304,13 @@ def _find_match_result(
 def _find_elimination_round(team_name: str, st: TournamentState) -> Optional[str]:
     """Return the stage name in which *team_name* was knocked out, or None.
 
-    Scans knockout results (match_id >= 73) for a loss by this team.
+    Scans knockout results (FIFA match_id 73–104) for a loss by this team.
+    ESPN group-stage event IDs (760xxx range) are explicitly excluded.
     """
     from schedule import load_fixed_matches
     schedule = load_fixed_matches()
     for result in st.results.values():
-        if result.match_id >= 73 and result.loser == team_name:
+        if 73 <= result.match_id <= 104 and result.loser == team_name:
             stage = schedule.get(result.match_id, {}).get("stage")
             return stage
     return None
