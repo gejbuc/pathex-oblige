@@ -1170,3 +1170,117 @@ class TestBackgroundRefresh:
             assert e.state is new_state
             assert e.state.results[73].away_score == 0
 
+
+# ── Specific elimination messages (Phase 1.2) ────────────────────────────────
+
+
+class TestEliminationMessages:
+    def _make_eliminated_state(self, real_state):
+        """Build a state in which Brazil (1C) has been knocked out in the R32
+        by Morocco — the canonical 'team is gone but engine knows who beat
+        them' fixture for this test class."""
+        import copy
+
+        from models import MatchResult, TeamStanding
+
+        state = copy.deepcopy(real_state)
+        # Mark Brazil as a knockout loser on match 73 (an R32 slot).
+        # For Brazil to actually be in match 73 we'd need a real schedule,
+        # but _find_eliminator only scans results, so any knockout id works.
+        state.results[73] = MatchResult(
+            match_id=73,
+            home_team="Morocco",
+            away_team="Brazil",
+            home_score=2,
+            away_score=1,
+        )
+        return state
+
+    def test_api_path_eliminated_team_returns_eliminated_by(self, real_state, monkeypatch):
+        """/api/path for a knocked-out team should include `eliminated_by`."""
+        import copy
+
+        import api as api_mod
+        from engine import FIFA2026BracketEngine
+
+        state = self._make_eliminated_state(real_state)
+        # Make is_team_alive return False for Brazil by recording a knockout
+        # loss. The fixture already does this via results[73].
+        e = FIFA2026BracketEngine(state)
+        monkeypatch.setattr(api_mod, "_engine", e)
+        client = TestClient(api_mod.app)
+
+        r = client.get("/api/path", params={"team": "Brazil"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data.get("eliminated") is True
+        assert data.get("eliminated_by") == "Morocco"
+
+    def test_api_path_eliminated_team_returns_elimination_score(self, real_state, monkeypatch):
+        """/api/path for a knocked-out team should include `elimination_score`."""
+        import api as api_mod
+        from engine import FIFA2026BracketEngine
+
+        state = self._make_eliminated_state(real_state)
+        e = FIFA2026BracketEngine(state)
+        monkeypatch.setattr(api_mod, "_engine", e)
+        client = TestClient(api_mod.app)
+
+        r = client.get("/api/path", params={"team": "Brazil"})
+        data = r.json()
+        assert data.get("elimination_score")
+        # Should contain both teams' names and the score 2-1
+        assert "Morocco" in data["elimination_score"]
+        assert "Brazil" in data["elimination_score"]
+        assert "2" in data["elimination_score"] and "1" in data["elimination_score"]
+
+    def test_api_path_eliminated_group_stage_no_eliminator(self, real_state, monkeypatch):
+        """A team eliminated in the group stage (no knockout loss) should
+        not get an `eliminated_by` — only the round info."""
+        import copy
+
+        import api as api_mod
+        from engine import FIFA2026BracketEngine
+        from models import MatchResult
+
+        state = copy.deepcopy(real_state)
+        # Give Uzbekistan (4K) zero points, everyone else played 3 games.
+        grp = "K"
+        teams = state.groups[grp]
+        for t in teams:
+            s = state.standing_for(t)
+            s.played = 3
+        state.standing_for(teams[3]).points = 0
+        state.standing_for(teams[0]).points = 9
+        # No knockout results — group-stage elimination only.
+        state.results[1] = MatchResult(1, "Mexico", "Korea Republic", 1, 0)
+
+        e = FIFA2026BracketEngine(state)
+        monkeypatch.setattr(api_mod, "_engine", e)
+        client = TestClient(api_mod.app)
+
+        r = client.get("/api/path", params={"team": "Uzbekistan"})
+        data = r.json()
+        assert data.get("eliminated") is True
+        # No knockout loss → no `eliminated_by`
+        assert "eliminated_by" not in data or data.get("eliminated_by") is None
+
+    def test_find_eliminator_returns_correct_winner(self, real_state):
+        """_find_eliminator('Brazil') should return ('Morocco', '<score>')."""
+        from path_builder import _find_eliminator
+
+        state = self._make_eliminated_state(real_state)
+        winner, score = _find_eliminator("Brazil", state)
+        assert winner == "Morocco"
+        assert "Morocco" in score
+        assert "Brazil" in score
+
+    def test_find_eliminator_returns_none_when_not_eliminated(self, real_state):
+        """_find_eliminator for a team that never lost a knockout match
+        should return (None, None)."""
+        from path_builder import _find_eliminator
+
+        # real_state has no results at all
+        winner, score = _find_eliminator("Brazil", real_state)
+        assert winner is None
+        assert score is None
