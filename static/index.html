@@ -702,39 +702,44 @@
                         resultEl.innerHTML = `
                           <div class="empty-state">
                             <strong>No tournament data loaded yet.</strong><br>
-                            Run <code>python src/cli.py &lt;team&gt; --refresh</code>
-                            or click <em>↻ Refresh data</em> above to fetch live standings.
+                            Click <em>↻ Refresh data</em> above to fetch live standings.
                           </div>`;
                         return;
                     }
 
                     allTeams = [];
-                    let hiddenCount = 0;
+                    let eliminatedCount = 0;
                     data.groups.forEach((g) => {
-                        const grp = document.createElement("optgroup");
-                        grp.label = `Group ${g.group}`;
+                        const grpAlive = document.createElement("optgroup");
+                        grpAlive.label = `Group ${g.group}`;
+                        const grpElim = document.createElement("optgroup");
+                        grpElim.label = `Group ${g.group} — eliminated`;
+                        let hasElim = false;
+
                         g.teams.forEach((t) => {
-                            // Skip teams already eliminated so the dropdown
-                            // only offers valid choices. (The API still
-                            // returns them with `eliminated: true` so users
-                            // could see full standings elsewhere.)
-                            if (t.eliminated) {
-                                hiddenCount += 1;
-                                return;
-                            }
-                            allTeams.push(t);
                             const opt = document.createElement("option");
                             opt.value = t.name;
-                            opt.textContent = `${t.flag} ${t.name}`;
-                            grp.appendChild(opt);
+                            if (t.eliminated) {
+                                eliminatedCount += 1;
+                                opt.textContent = `❌ ${t.name}`;
+                                opt.style.color = "var(--muted)";
+                                hasElim = true;
+                                grpElim.appendChild(opt);
+                            } else {
+                                allTeams.push(t);
+                                opt.textContent = `${t.flag} ${t.name}`;
+                                grpAlive.appendChild(opt);
+                            }
                         });
-                        sel.appendChild(grp);
+
+                        if (grpAlive.children.length) sel.appendChild(grpAlive);
+                        if (hasElim) sel.appendChild(grpElim);
                     });
-                    // Surface how many teams are hidden, when relevant.
-                    if (hiddenCount > 0) {
+
+                    if (eliminatedCount > 0) {
                         const hint = document.createElement("div");
                         hint.className = "dropdown-hint";
-                        hint.textContent = `${hiddenCount} team${hiddenCount === 1 ? "" : "s"} already eliminated — hidden from this list.`;
+                        hint.textContent = `${eliminatedCount} team${eliminatedCount === 1 ? "" : "s"} eliminated — marked ❌ in the list.`;
                         sel.parentNode.insertBefore(hint, sel.nextSibling);
                     }
 
@@ -851,27 +856,37 @@
                     const data = await res.json();
                     if (!data.groups) return;
                     allTeams = [];
-                    let hiddenCount = 0;
+                    let eliminatedCount = 0;
                     data.groups.forEach((g) => {
-                        const grp = document.createElement("optgroup");
-                        grp.label = `Group ${g.group}`;
+                        const grpAlive = document.createElement("optgroup");
+                        grpAlive.label = `Group ${g.group}`;
+                        const grpElim = document.createElement("optgroup");
+                        grpElim.label = `Group ${g.group} — eliminated`;
+                        let hasElim = false;
+
                         g.teams.forEach((t) => {
-                            if (t.eliminated) {
-                                hiddenCount += 1;
-                                return;
-                            }
-                            allTeams.push(t);
                             const opt = document.createElement("option");
                             opt.value = t.name;
-                            opt.textContent = `${t.flag} ${t.name}`;
-                            grp.appendChild(opt);
+                            if (t.eliminated) {
+                                eliminatedCount += 1;
+                                opt.textContent = `❌ ${t.name}`;
+                                opt.style.color = "var(--muted)";
+                                hasElim = true;
+                                grpElim.appendChild(opt);
+                            } else {
+                                allTeams.push(t);
+                                opt.textContent = `${t.flag} ${t.name}`;
+                                grpAlive.appendChild(opt);
+                            }
                         });
-                        sel.appendChild(grp);
+
+                        if (grpAlive.children.length) sel.appendChild(grpAlive);
+                        if (hasElim) sel.appendChild(grpElim);
                     });
-                    if (hiddenCount > 0) {
+                    if (eliminatedCount > 0) {
                         const hint = document.createElement("div");
                         hint.className = "dropdown-hint";
-                        hint.textContent = `${hiddenCount} team${hiddenCount === 1 ? "" : "s"} already eliminated — hidden from this list.`;
+                        hint.textContent = `${eliminatedCount} team${eliminatedCount === 1 ? "" : "s"} eliminated — marked ❌ in the list.`;
                         sel.parentNode.insertBefore(hint, sel.nextSibling);
                     }
                     if (prev) sel.value = prev;
@@ -907,7 +922,11 @@
                     const data = await res.json();
 
                     if (data.error) {
-                        showError(data.error);
+                        if (data.eliminated) {
+                            renderEliminatedPath(data);
+                        } else {
+                            showError(data.error);
+                        }
                         return;
                     }
 
@@ -1077,6 +1096,72 @@
                 } catch (e) {
                     rankingMap = {};
                 }
+            }
+
+            // ── Render eliminated team's journey ───────────────────────────────────────────
+            // The API returns eliminated=true with the team name, seed, flag,
+            // eliminated_in_round, eliminated_by, elimination_score.
+            // We build a compact card showing how far they got.
+            function renderEliminatedPath(data) {
+                const flag = data.flag || "❌";
+                const team = data.team || "Unknown";
+
+                let detail = "";
+                if (
+                    data.eliminated_in_round &&
+                    data.eliminated_by &&
+                    data.elimination_score
+                ) {
+                    detail = `Eliminated in the <strong>${data.eliminated_in_round}</strong> by ${data.eliminated_by} <span style="color:var(--muted)">(${data.elimination_score})</span>`;
+                } else if (
+                    data.eliminated_in_round &&
+                    data.eliminated_by
+                ) {
+                    detail = `Eliminated in the <strong>${data.eliminated_in_round}</strong> by ${data.eliminated_by}`;
+                } else if (data.eliminated_in_round) {
+                    detail = `Eliminated in the <strong>${data.eliminated_in_round}</strong>`;
+                } else {
+                    detail = `Did not advance from the group stage`;
+                }
+
+                const stageInfo = data.eliminated_in_round
+                    ? STAGE_META[data.eliminated_in_round] || {
+                          emoji: "❌",
+                          short: data.eliminated_in_round,
+                      }
+                    : { emoji: "❌", short: "OUT" };
+
+                const html = `
+    <div class="team-header" style="opacity:0.75">
+      <div class="team-flag">${flag}</div>
+      <div class="team-info">
+        <h2>${team}</h2>
+        <div class="sub">Seed ${data.seed || "—"}</div>
+        <div class="badge" style="background:var(--red)">Eliminated</div>
+      </div>
+    </div>
+
+    <div class="path-label">Tournament Run</div>
+    <div class="rounds">
+      <div class="round-card r32 played" style="--stage-color:var(--red)">
+        <div class="stage-badge">
+          <span class="stage-emoji">${stageInfo.emoji}</span>
+          <span class="stage-name">${stageInfo.short}</span>
+        </div>
+        <div class="opponent-wrap">
+          <div class="opponent-name">${detail}</div>
+        </div>
+        <div class="location-wrap"></div>
+      </div>
+    </div>
+
+    <div class="share-bar">
+      <span style="font-size:0.82rem;color:var(--muted);white-space:nowrap">🔗 Share:</span>
+      <div class="share-url">${window.location.href}</div>
+      <button class="btn-copy" id="copyBtn" onclick="copyLink()">Copy link</button>
+    </div>
+  `;
+                document.getElementById("result").innerHTML = html;
             }
 
             // ── Render a single round's opponent block ─────────────────────────────────────
