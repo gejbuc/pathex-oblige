@@ -78,8 +78,8 @@ def write_snapshot(
         conn.executemany(
             """INSERT INTO results
                (snapshot_id, match_id, home_team, away_team,
-                home_score, away_score, played_at)
-               VALUES (?,?,?,?,?,?,?)""",
+                home_score, away_score, played_at, winner_team)
+               VALUES (?,?,?,?,?,?,?,?)""",
             [
                 (
                     snap_id,
@@ -91,6 +91,7 @@ def write_snapshot(
                     r.played_at.astimezone(timezone.utc).isoformat()
                     if r.played_at
                     else None,
+                    r.winner_override,
                 )
                 for r in state.results.values()
             ],
@@ -186,6 +187,7 @@ def _load_results(conn, snap_id: int) -> Dict[int, MatchResult]:
             home_score=r["home_score"],
             away_score=r["away_score"],
             played_at=played_at,
+            winner_override=r["winner_team"] if r["winner_team"] else None,
         )
     return results
 
