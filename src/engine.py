@@ -455,33 +455,98 @@ class FIFA2026BracketEngine:
         3X seed (e.g. "3C"). The path builder / labels code resolves each
         3X seed through `seed_to_team` to get the team name.
 
-        The eight qualified groups are determined by sorting the 12 group
-        3rd-place teams by (points desc, goal-difference desc, goals-for
-        desc) and taking the top 8. The precomputed wildcard solver
-        (`get_wildcard_allocation`) then assigns each qualifying 3X seed
-        to a slot respecting eligibility.
+        Strategy:
+        1. For every R32 match (73-88) that contains a wildcard slot AND has
+           been played, derive the concrete 3X seed from the result — this is
+           ground truth and overrides any algorithmic guess.
+        2. Run the algorithmic allocation (sort 3rd-place teams by pts/GD/GF,
+           allocate via the precomputed wildcard solver) for ALL 8 slots.
+        3. For each slot where a played result gave us the real team, replace
+           the algorithmic value with the result-derived one and also swap the
+           other slot that held that same team (so no 3X seed appears twice).
         """
         st = state or self.state
+
+        # Step 1: collect result-derived slot assignments.
+        # result_map: wildcard_slot_name -> 3X seed (e.g. "3_CEFHI" -> "3E")
+        result_map: Dict[str, str] = {}
+        for mid in range(73, 89):
+            match = self.matches_2026.get(mid)
+            if match is None:
+                continue
+            result = st.results.get(mid)
+            if result is None:
+                continue
+            s1, s2 = match["slots"]
+            for wc_slot, fixed_slot in [(s1, s2), (s2, s1)]:
+                if not wc_slot.startswith("3_"):
+                    continue
+                fixed_team = self.seed_to_team.get(fixed_slot)
+                if not fixed_team:
+                    break
+                wc_team = (
+                    result.away_team
+                    if result.home_team == fixed_team
+                    else result.home_team
+                )
+                wc_seed = self._team_to_third_seed(wc_team, st)
+                if wc_seed:
+                    result_map[wc_slot] = wc_seed
+                break  # Only one wildcard slot per match.
+
+        # Step 2: run the algorithmic allocation as the baseline.
         third_place: List[Tuple[str, "TeamStanding"]] = []
         for grp, teams in st.groups.items():
             if len(teams) < 3:
                 continue
             name = teams[2]
             s = st.standing_for(name)
-            if s is None:
-                third_place.append((f"3{grp}", None))
-                continue
             third_place.append((f"3{grp}", s))
-        # Sort 3rd-place teams: points desc, then GD desc, then GF desc.
+
         def _sort_key(item):
             seed, s = item
             if s is None:
                 return (-1, 0, 0, seed)
             return (-s.points, -s.goal_difference, -s.goals_for, seed)
+
         third_place.sort(key=_sort_key)
         qualified_seeds = [seed for seed, _ in third_place[:8]]
-        # Use the precomputed solver to assign qualifying 3X seeds to slots.
-        return self.get_wildcard_allocation(qualified_seeds)
+        algo_map = self.get_wildcard_allocation(qualified_seeds)
+
+        if not result_map:
+            return algo_map
+
+        # Step 3: merge result-derived assignments into the algorithmic map.
+        # For each slot where the result gives a different team than the
+        # algorithm, swap the two slots' values so no seed appears twice.
+        merged = dict(algo_map)
+        for slot, real_seed in result_map.items():
+            algo_seed = merged.get(slot)
+            if algo_seed == real_seed:
+                continue  # Already correct — no swap needed.
+            # Find which slot the algorithm placed real_seed in, and give
+            # that slot the algo_seed instead (swap the two).
+            for other_slot, other_seed in list(merged.items()):
+                if other_slot != slot and other_seed == real_seed:
+                    merged[other_slot] = algo_seed if algo_seed else other_seed
+                    break
+            merged[slot] = real_seed
+
+        return merged
+
+    def _team_to_third_seed(
+        self, team_name: str, state: Optional[TournamentState] = None
+    ) -> Optional[str]:
+        """Return the 3X seed for a team that finished 3rd in its group.
+
+        Uses the live state's group ordering to find the team's current
+        position. Returns None if the team is not 3rd in any group.
+        """
+        st = state or self.state
+        for grp, teams in st.groups.items():
+            if len(teams) >= 3 and teams[2] == team_name:
+                return f"3{grp}"
+        return None
 
     def wildcard_combos_remaining(
         self, state: Optional[TournamentState] = None
