@@ -6,11 +6,31 @@ Pick any team and see their full road to the Final — every possible opponent, 
 
 ## Quick start
 
-```
-uvicorn src.api:app --port 8000
+Double-click `run.bat` — it opens the backend and frontend in separate terminal windows and launches `http://localhost:3000` in your browser automatically.
+
+First run only, install dependencies:
+```bash
+cd app/backend && npm install
+cd app/frontend && npm install
 ```
 
-Open `http://localhost:8000`, pick a team, and explore the path.
+Or run manually:
+
+**Backend**
+```bash
+cd app/backend
+npm run start
+```
+
+**Frontend** (in a separate terminal)
+```bash
+cd app/frontend
+npm run dev
+```
+
+Open `http://localhost:3000`, pick a team, and explore the path.
+
+The frontend proxies all `/api/*` requests to the backend at `http://localhost:8000` by default. To point at a different backend, set `BACKEND_URL` in your environment before running `next dev` or `next build`.
 
 ---
 
@@ -23,58 +43,106 @@ The path adapts to wherever the tournament is right now:
 - **Once wildcards are resolved** — each slot maps to a real team, and the bracket reflects the actual draw.
 - **During the knockout rounds** — played results appear on the relevant round card, and eliminated teams show who knocked them out and in which round.
 
-Each round card shows the opponent, city, date, and score if the match has been played. For future rounds it shows every possible opponent — one for R16, two for QF, four for SF, eight for the Final — with the highest-ranked option shown by default. Toggle to see the full set.
+Each round card shows the opponent, city, date, and score if the match has been played. For future rounds it shows every possible opponent — one for R16, two for QF, four for SF, eight for the Final — with the highest-ranked option shown by default.
 
-Eliminated teams stay in the dropdown so you can look up how far any team got and who knocked them out.
+Eliminated teams stay in the team list so you can look up how far any team got and who knocked them out.
 
 ---
 
 ## Where the data comes from
 
-Live standings and results are pulled from ESPN's public API (no key needed). Each successful fetch is written as a snapshot to a local SQLite database. If a live fetch fails, the app serves the last known state and tells you — it never silently shows stale data as current.
+Live standings and results are pulled from ESPN's public API (no key needed). Each successful fetch is written as a snapshot to a local SQLite database. If a live fetch fails, the app serves the last known state — it never silently shows stale data as current.
 
-The page refreshes data automatically every 5 minutes. Hit the Refresh button to force an immediate pull.
+The backend refreshes data automatically in the background every 5 minutes. Hit `/api/refresh` to force an immediate pull.
 
 ---
 
-## For developers
+## Stack
+
+| Layer | Tech |
+|---|---|
+| Backend | Node.js + Express, TypeScript, `better-sqlite3` |
+| Frontend | Next.js 14 (App Router), Tailwind CSS, Framer Motion |
+| Shared types | `app/types/tournament.ts` |
+| Data | SQLite snapshots in `data/tournament.db` |
+
+---
+
+## Project layout
 
 ```
-pytest
-uvicorn src.api:app --reload --port 8000
-```
-
-File layout:
-
-```
-src/
-  api.py          Web server (FastAPI)
-  engine.py       Bracket resolver
-  path_builder.py Path response assembly
-  models.py       TournamentState, standings, results
-  db.py           SQLite persistence (append-only snapshots)
-  fetcher.py      ESPN HTTP client + fetch-and-store
-  espn_parser.py  ESPN response parsers
-  r32_source.py   R32 fixture overrides from ESPN scoreboard
-  wildcards.py    Wildcard slot logic and precomputed lookup
-  schedule.py     Fixed FIFA 2026 match schedule (match ids 73–104)
-  labels.py       Opponent label formatters
-  flags.py        Country flag emojis
+app/
+  backend/
+    src/
+      server.ts       Express routes
+      engine.ts       Bracket resolver (pure-function)
+      pathBuilder.ts  Path response assembly
+      models.ts       TournamentState, standings, results
+      db.ts           SQLite persistence (append-only snapshots)
+      fetcher.ts      ESPN HTTP client + fetch-and-store
+      espnParser.ts   ESPN response parsers
+      r32Source.ts    R32 fixture overrides from ESPN scoreboard
+      wildcards.ts    Wildcard slot logic and 495-combo solver
+      schedule.ts     Fixed FIFA 2026 match schedule (match IDs 73–104)
+      labels.ts       Opponent label formatters
+      flags.ts        Country flag emojis
+    tests/
+      wildcards.test.ts   495-combination regression test
+  frontend/
+    src/app/
+      page.tsx        Team selection + path view (single-page)
+      layout.tsx      Root layout
+  types/
+    tournament.ts     Shared TypeScript interfaces
 
 data/
-  teams.json          Pre-tournament draw (48 teams, 12 groups)
-  tournament.db       Live snapshots (created on first run)
-  wildcards_2026.json Precomputed 3rd-place allocations (495 combinations)
-  fifa_rankings.json  FIFA ranking snapshot
+  teams.json              Pre-tournament draw (48 teams, 12 groups)
+  wildcards_2026.json     Precomputed 3rd-place allocations (495 combinations)
+  fifa_rankings.json      FIFA ranking snapshot
+  tournament.db           Live SQLite snapshots (created on first run)
+
+src/                    Original Python/FastAPI backend — reference implementation.
+                        Do not modify.
+
+docs/
+  RULES.md            2026 World Cup bracket rules
+  ROUND32.md          Round of 32 structure
 ```
 
-API endpoints:
+---
 
-- `GET /api/path?team=<name>` — full knockout path for a team
-- `GET /api/path?team=<name>&view=full` — show all possible opponents per round
-- `GET /api/teams` — current standings for all 12 groups
-- `GET /api/refresh` — pull the latest from ESPN (returns 503 on failure)
-- `GET /api/staleness` — data age and source
-- `GET /api/history` — recent snapshot list
-- `GET /api/diff?old=<id>&new=<id>` — what changed between two snapshots
-- `GET /api/rankings` — FIFA ranking map
+## API endpoints
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/path?team=<name>` | Full knockout path for a team |
+| `GET /api/path?team=<name>&view=full` | Show all possible opponents per round |
+| `GET /api/teams` | Current standings for all 12 groups |
+| `GET /api/refresh` | Pull the latest from ESPN (503 on failure) |
+| `GET /api/staleness` | Data age, source, and snapshot metadata |
+| `GET /api/history` | Recent snapshot list |
+| `GET /api/diff?old=<id>&new=<id>` | What changed between two snapshots |
+| `GET /api/rankings` | FIFA ranking map |
+
+---
+
+## Running tests
+
+```bash
+cd app/backend
+npm test
+```
+
+Runs the 495-combination wildcard regression test via Jest. All combinations must produce a complete, unique allocation.
+
+---
+
+## Reference backend (Python)
+
+The original Python/FastAPI implementation lives in `src/` and remains the reference for API contract and logic correctness. To run it:
+
+```bash
+uvicorn src.api:app --port 8001
+```
+
+Use it to diff responses against the Express backend if you suspect a logic divergence.
