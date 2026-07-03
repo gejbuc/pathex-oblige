@@ -135,9 +135,10 @@ def parse_standings(raw: dict) -> Tuple[Dict[str, List[str]], Dict[str, TeamStan
 
 # ── Completed-match status names ─────────────────────────────────────────────
 
-# ESPN uses STATUS_FULL_TIME for normal 90-min results and STATUS_FINAL_PEN
-# for matches decided by a penalty shootout. Both mean the match is over.
-_COMPLETED_STATUSES = {"STATUS_FULL_TIME", "STATUS_FINAL_PEN"}
+# ESPN uses STATUS_FULL_TIME for normal 90-min results, STATUS_FINAL_AET for
+# matches decided in extra time, and STATUS_FINAL_PEN for penalty shootouts.
+# All three mean the match is over.
+_COMPLETED_STATUSES = {"STATUS_FULL_TIME", "STATUS_FINAL_AET", "STATUS_FINAL_PEN"}
 
 
 def _is_completed(event: dict) -> bool:
