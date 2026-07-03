@@ -67,9 +67,12 @@ export default function Home() {
     fetchTeams();
   }, []);
 
-  const fetchTeams = async () => {
+  const fetchTeams = async (triggerRefresh = false) => {
     setLoading(true);
     try {
+      if (triggerRefresh) {
+        await fetch('/api/refresh');
+      }
       const res = await fetch('/api/teams');
       const data = await res.json();
       setGroups(data.groups || []);
@@ -132,7 +135,7 @@ export default function Home() {
                   Select a Team
                 </h2>
                 <button
-                  onClick={fetchTeams}
+                  onClick={() => fetchTeams(true)}
                   className="p-2 rounded-full hover:bg-slate-800 transition-colors text-slate-400 hover:text-white"
                   title="Refresh Standings"
                 >
