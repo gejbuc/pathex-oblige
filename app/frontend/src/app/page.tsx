@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, RefreshCw, Trophy, AlertTriangle, Calendar, MapPin } from 'lucide-react';
-import { nationalColors, roundTier, roundShortLabel } from './utils';
+import { nationalColors, roundTier, roundShortLabel, isGroupLive } from './utils';
 import BracketPathView from './BracketPathView';
+import GroupStandingsStrip from './GroupStandingsStrip';
+import GroupFilterBar from './GroupFilterBar';
 
 interface Team {
   name: string;
@@ -70,6 +72,11 @@ export default function Home() {
   const [hoverLoading, setHoverLoading] = useState(false);
   // Simple prefetch cache: team name -> PathData
   const [pathCache, setPathCache] = useState<Record<string, PathData>>({});
+  // Phase 3.2: Filter and search state
+  const [filterMode, setFilterMode] = useState<'all' | 'advancing' | 'at-risk'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  // Expanded stats state: tracks which teams have their stats expanded
+  const [expandedTeams, setExpandedTeams] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     fetchTeams();
@@ -138,6 +145,35 @@ export default function Home() {
     setHoverLoading(false);
   };
 
+  // Phase 3.2: Filter groups based on mode and search query
+  const getFilteredGroups = () => {
+    return groups.map((group) => {
+      let filteredTeams = group.teams;
+
+      // Apply filter mode
+      if (filterMode === 'advancing') {
+        filteredTeams = filteredTeams.filter((_, idx) => idx < 2);
+      } else if (filterMode === 'at-risk') {
+        filteredTeams = filteredTeams.filter((_, idx) => idx >= 2);
+      }
+
+      // Apply search query (case-insensitive)
+      if (searchQuery.trim()) {
+        const query = searchQuery.toLowerCase();
+        filteredTeams = filteredTeams.filter((team) =>
+          team.name.toLowerCase().includes(query)
+        );
+      }
+
+      return {
+        ...group,
+        teams: filteredTeams,
+      };
+    }).filter((group) => group.teams.length > 0); // Hide groups with no matching teams
+  };
+
+  const filteredGroups = getFilteredGroups();
+
   const heroColors = pathData ? nationalColors(pathData.team) : null;
   const eliminationLabel = pathData?.eliminated
     ? `ELIMINATED IN ${pathData.eliminated_in_round?.toUpperCase() || 'THE KNOCKOUTS'} · Lost to ${pathData.eliminated_by || 'opponent'} ${pathData.elimination_score || ''}`.trim()
@@ -199,63 +235,59 @@ export default function Home() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                  {groups.map((g) => (
-                    <div
-                      key={g.group}
-                      className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden shadow-lg shadow-slate-900/50"
-                    >
-                      <div className="bg-slate-800/50 px-5 py-3 border-b border-slate-800">
-                        <h3 className="font-semibold text-slate-200">Group {g.group}</h3>
-                      </div>
-                      <div className="p-3">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="text-slate-500 text-xs text-left">
-                              <th className="px-2 py-2 font-medium">Team</th>
-                              <th className="px-2 py-2 font-medium text-center">PL</th>
-                              <th className="px-2 py-2 font-medium text-center">GD</th>
-                              <th className="px-2 py-2 font-medium text-center">PTS</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {g.teams.map((t, idx) => (
-                              <tr
-                                key={t.name}
-                                onClick={() => !t.eliminated && fetchPath(t.name)}
-                                onMouseEnter={() => !t.eliminated && prefetchPath(t.name)}
-                                onMouseLeave={clearHover}
-                                className={`group cursor-pointer border-t border-slate-800/50 transition-colors relative
-                                  ${t.eliminated ? 'cursor-not-allowed' : 'hover:bg-slate-800/80'}
-                                `}
-                              >
-                                <td className="px-2 py-3 flex items-center gap-3 relative">
-                                  <span className="text-slate-500 w-4 font-mono text-xs">{idx + 1}</span>
-                                  <span className={`text-xl shadow-sm transition-all ${t.eliminated ? 'grayscale opacity-50' : ''}`}>{t.flag}</span>
-                                  <span className={`font-medium ${t.eliminated ? 'text-slate-500' : 'text-slate-200 group-hover:text-blue-400 transition-colors'}`}>
-                                    {t.name}
-                                  </span>
-                                  {/* Red diagonal slash overlay for eliminated teams (1.2) */}
-                                  {t.eliminated && (
-                                    <span
-                                      aria-hidden
-                                      className="pointer-events-none absolute inset-0 flex items-center"
-                                    >
-                                      <span className="block w-full h-px bg-red-500/50 rotate-[-18deg] origin-center" />
-                                    </span>
-                                  )}
-                                </td>
-                                <td className={`px-2 py-3 text-center text-slate-400 ${t.eliminated ? 'text-slate-600' : ''}`}>{t.played}</td>
-                                <td className={`px-2 py-3 text-center text-slate-400 ${t.eliminated ? 'text-slate-600' : ''}`}>{t.goal_difference > 0 ? `+${t.goal_difference}` : t.goal_difference}</td>
-                                <td className={`px-2 py-3 text-center font-bold ${t.eliminated ? 'text-slate-600' : 'text-slate-200'}`}>{t.points}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                <>
+                  {/* Phase 3.2: Filter bar */}
+                  <GroupFilterBar
+                    filterMode={filterMode}
+                    searchQuery={searchQuery}
+                    onFilterChange={setFilterMode}
+                    onSearchChange={setSearchQuery}
+                  />
+
+                  {/* Groups grid */}
+                  {filteredGroups.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                      {filteredGroups.map((g) => (
+                        <GroupStandingsStrip
+                          key={g.group}
+                          group={g.group}
+                          teams={g.teams}
+                          onTeamClick={fetchPath}
+                          onTeamHover={(teamName) => {
+                            if (teamName) {
+                              prefetchPath(teamName);
+                            } else {
+                              clearHover();
+                            }
+                          }}
+                          expandedTeams={expandedTeams}
+                          onExpandedChange={(teamName, isExpanded) => {
+                            setExpandedTeams((prev) => ({
+                              ...prev,
+                              [teamName]: isExpanded,
+                            }));
+                          }}
+                          isLive={isGroupLive(g.group)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center h-64 rounded-2xl border border-slate-800 bg-slate-900/50">
+                      <div className="text-center">
+                        <p className="text-slate-400 mb-2">No teams match your filters</p>
+                        <button
+                          onClick={() => {
+                            setFilterMode('all');
+                            setSearchQuery('');
+                          }}
+                          className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+                        >
+                          Reset filters
+                        </button>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </motion.div>
           ) : (
