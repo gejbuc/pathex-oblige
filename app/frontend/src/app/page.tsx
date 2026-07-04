@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, RefreshCw, Trophy, AlertTriangle, Calendar, MapPin } from 'lucide-react';
 import { roundTier, roundShortLabel } from './utils';
+import BracketPathView from './BracketPathView';
 
 interface Team {
   name: string;
@@ -259,7 +260,7 @@ export default function Home() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.05 }}
               transition={{ duration: 0.3 }}
-              className="max-w-4xl mx-auto"
+              className="max-w-6xl mx-auto"
             >
               {pathLoading ? (
                 <div className="flex items-center justify-center h-64">
@@ -316,76 +317,9 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Knockout Path */}
+                  {/* Knockout Path — horizontal bracket timeline */}
                   {!pathData.error && pathData.rounds && (
-                    <div className="space-y-6">
-                      <h3 className="text-2xl font-light tracking-tight text-slate-300 mb-6">
-                        Projected Path to the Final
-                      </h3>
-                      
-                      <div className="relative">
-                        <div className="absolute top-8 bottom-8 left-8 w-px bg-slate-800 hidden md:block" />
-                        
-                        <div className="space-y-6">
-                          {pathData.rounds.map((round, idx) => {
-                            const tier = roundTier(round.stage);
-                            const isWin = round.result && round.result.winner === pathData.team;
-                            const isLoss = round.result && round.result.winner !== pathData.team;
-                            return (
-                            <motion.div
-                              key={round.stage}
-                              initial={{ opacity: 0, x: -20 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: idx * 0.1 }}
-                              className="relative flex flex-col md:flex-row gap-6 md:gap-8 items-start md:items-center"
-                            >
-                              {/* Stage Indicator — uses tier style (1.1) */}
-                              <div className={`hidden md:flex z-10 w-16 h-16 rounded-full ${tier.bg} ${tier.border} border-2 items-center justify-center ${tier.glow} shrink-0`}>
-                                <span className={`font-black text-sm tracking-[0.15em] ${tier.label}`}>
-                                  {roundShortLabel(round.stage)}
-                                </span>
-                              </div>
-
-                              {/* Card — uses tier style (1.1) */}
-                              <div className={`flex-1 w-full rounded-2xl border ${tier.border} ${tier.bg} p-6 ${tier.glow} ${tier.scale} transition-all ${
-                                isWin ? 'ring-1 ring-green-500/30' : isLoss ? 'ring-1 ring-red-500/30' : 'hover:brightness-110'
-                              }`}>
-                                <div className="flex items-center justify-between mb-4">
-                                  <span className={`text-[10px] font-bold uppercase tracking-[0.25em] ${tier.label}`}>
-                                    {round.stage}
-                                  </span>
-                                  {round.result && (
-                                    <span className={`font-mono font-black text-2xl tracking-tight ${isWin ? 'text-green-400' : 'text-red-400'}`}>
-                                      {round.result.score}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex flex-col md:flex-row justify-between gap-4">
-                                  <div className="space-y-1">
-                                    <h4 className="text-[10px] uppercase tracking-[0.2em] text-slate-500 font-semibold">Opponent</h4>
-                                    <div className="text-2xl font-semibold text-white">
-                                      {round.opponent.label}
-                                    </div>
-                                  </div>
-
-                                  <div className="space-y-1 md:text-right">
-                                    <h4 className="text-[10px] uppercase tracking-[0.2em] text-slate-500 font-semibold">Match</h4>
-                                    <p className="text-sm text-slate-300 font-medium">{round.date}</p>
-                                    <p className="text-xs text-slate-500">{round.city} &middot; {round.venue}</p>
-                                    {round.result && (
-                                      <div className={`mt-2 inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-[0.2em] ${isWin ? 'bg-green-500/10 text-green-400 border border-green-500/30' : 'bg-red-500/10 text-red-400 border border-red-500/30'}`}>
-                                        {isWin ? 'WIN' : 'LOSS'}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            </motion.div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
+                    <BracketPathView team={pathData.team} rounds={pathData.rounds} />
                   )}
                 </div>
               ) : null}
@@ -459,7 +393,7 @@ export default function Home() {
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-500 pt-1">
-                        {headerLabel} \u2014 click to view path
+                        {headerLabel} — click to view path
                       </p>
                     </div>
                   );
