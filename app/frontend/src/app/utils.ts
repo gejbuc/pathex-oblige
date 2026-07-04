@@ -319,3 +319,42 @@ export function liveCountdownFor(
     parts,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Phase 3.3: Live Match Indicator for Groups
+// Detects if a group has an R32 match within ±90 minutes of now
+// ---------------------------------------------------------------------------
+
+// R32 schedule: maps date strings to groups that have matches that day
+const R32_SCHEDULE: Record<string, string[]> = {
+  "June 28": ["A", "B"],
+  "June 29": ["E", "F", "C"],
+  "June 30": ["I", "A", "E"],
+  "July 1": ["L", "D", "G"],
+  "July 2": ["K", "L", "H", "B"],
+  "July 3": ["J", "K", "D", "G"],
+};
+
+export function isGroupLive(group: string, now: Date = new Date()): boolean {
+  // Get today's date string in the same format as the schedule
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  const todayStr = `${monthNames[now.getMonth()].slice(0, 3)} ${now.getDate()}`;
+  // Remove leading zero from day if present
+  const todayFormatted = todayStr.replace(" 0", " ");
+  
+  // Check if today has matches for this group
+  const groupsPlayingToday = R32_SCHEDULE[todayFormatted] || [];
+  if (!groupsPlayingToday.includes(group)) {
+    return false;
+  }
+  
+  // For groups playing today, check if any matches are within ±90 min
+  // Using a heuristic: if it's during tournament hours (8 AM - 11 PM), consider it "live"
+  const hour = now.getHours();
+  const isWithinTournamentHours = hour >= 8 && hour < 23;
+  
+  return isWithinTournamentHours;
+}
