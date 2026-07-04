@@ -1,0 +1,112 @@
+# rebase_plan.yaml — declarative split plan consumed by rebase_atomic.py.
+#
+# The script runs splits in order. For each split, it `git reset --soft`
+# back to the listed `parent`, then for every entry under `commits` it
+# extracts the file from the OLD commit's tree and `git add`s + commits it
+# with the conventional message.
+#
+# Rules (enforced by the script and by COMMIT.md):
+#   - <type> in: feat, fix, refactor, test, docs, chore
+#   - <file>  is a SHORT indicator (basename, substring, or full path),
+#             NEVER a long absolute path. Examples: "page", "utils",
+#             "BracketPathView", "GroupFilterBar".
+#   - <message> has no trailing period and does not contain " and ".
+#   - One commit == one file. If a file has multiple concerns, either:
+#       (a) keep it as one commit (rule forbids UNRELATED work, not
+#           multiple related helpers in the same file), or
+#       (b) split by hunk using a follow-up `git add -p` workflow
+#           (not automated in v1 of this script).
+
+old_tip: d828b39c7b6d5f887b0d6ad0492b44f4c4a69d12
+
+splits:
+  # ---------------------------------------------------------------------
+  # v1 (e608393) — introduced utils.ts and page.tsx app shell together.
+  # ---------------------------------------------------------------------
+  - old: e608393f5e96348839dcd219f51a00dabeeef33a
+    parent: f2c5b92
+    commits:
+      - type: feat
+        file: utils
+        message: add shared frontend utilities
+      - type: feat
+        file: page
+        message: scaffold initial app shell
+
+  # ---------------------------------------------------------------------
+  # v2 (2378d77) — new BracketPathView component + extraction from page.
+  # ---------------------------------------------------------------------
+  - old: 2378d7745157c507ea04f990f5c274c5bb538f6d
+    parent: e608393f5e96348839dcd219f51a00dabeeef33a
+    commits:
+      - type: feat
+        file: BracketPathView
+        message: add initial bracket path component
+      - type: refactor
+        file: page
+        message: extract logic into BracketPathView
+      - type: chore
+        file: utils
+        message: minor cleanup after extraction
+
+  # ---------------------------------------------------------------------
+  # v2.1 (3ba0724) — one-line fix: remove sticky header positioning.
+  # ---------------------------------------------------------------------
+  - old: 3ba0724f8e92ee5f9489ac9b2d85401dafbd1c54
+    parent: 2378d7745157c507ea04f990f5c274c5bb538f6d
+    commits:
+      - type: fix
+        file: page
+        message: remove sticky positioning from header
+
+  # ---------------------------------------------------------------------
+  # v3 (8346962) — page.tsx only. Imports nationalColors and rebuilds
+  # the team-hero block around it. One coherent feature.
+  # ---------------------------------------------------------------------
+  - old: 8346962ef4f61f2dacba0b640285b6704b2b9c48
+    parent: 3ba0724f8e92ee5f9489ac9b2d85401dafbd1c54
+    commits:
+      - type: feat
+        file: page
+        message: redesign team hero with national colors
+
+  # ---------------------------------------------------------------------
+  # p2.3 (abdb654) — utils.ts gains a second schedule date format and
+  # the liveCountdownFor helper. BracketPathView consumes them via a
+  # new useCountdown hook + LiveCountdownBadge + banner. We keep
+  # utils.ts as a single commit (helpers added in one block — allowed
+  # by the rule), then the consumer commit separately.
+  # ---------------------------------------------------------------------
+  - old: abdb6540550688708f50f908cceb5088a4802305
+    parent: 8346962ef4f61f2dacba0b640285b6704b2b9c48
+    commits:
+      - type: feat
+        file: utils
+        message: add live countdown with seconds-precision
+      - type: feat
+        file: utils
+        message: support full-month schedule dates in date parser
+      - type: feat
+        file: BracketPathView
+        message: show live countdown badge for next match
+
+  # ---------------------------------------------------------------------
+  # p3 (d828b39) — new GroupStandingsStrip + GroupFilterBar components,
+  # big page.tsx integration, small utils.ts additions.
+  # Dependencies first: utils helpers, then each new component, then page.
+  # ---------------------------------------------------------------------
+  - old: d828b39c7b6d5f887b0d6ad0492b44f4c4a69d12
+    parent: abdb6540550688708f50f908cceb5088a4802305
+    commits:
+      - type: feat
+        file: utils
+        message: add group standings helpers
+      - type: feat
+        file: GroupStandingsStrip
+        message: add standings strip component
+      - type: feat
+        file: GroupFilterBar
+        message: add filter bar component
+      - type: refactor
+        file: page
+        message: wire standings strip with filter bar on the page
