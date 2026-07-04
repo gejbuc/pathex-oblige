@@ -3,10 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, RefreshCw, Trophy, AlertTriangle, Calendar, MapPin } from 'lucide-react';
-import { nationalColors, roundTier, roundShortLabel, isGroupLive } from './utils';
-import BracketPathView from './BracketPathView';
-import GroupStandingsStrip from './GroupStandingsStrip';
-import GroupFilterBar from './GroupFilterBar';
+import { roundTier, roundShortLabel } from './utils';
 
 interface Team {
   name: string;
@@ -72,11 +69,6 @@ export default function Home() {
   const [hoverLoading, setHoverLoading] = useState(false);
   // Simple prefetch cache: team name -> PathData
   const [pathCache, setPathCache] = useState<Record<string, PathData>>({});
-  // Phase 3.2: Filter and search state
-  const [filterMode, setFilterMode] = useState<'all' | 'advancing' | 'at-risk'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  // Expanded stats state: tracks which teams have their stats expanded
-  const [expandedTeams, setExpandedTeams] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     fetchTeams();
@@ -145,43 +137,9 @@ export default function Home() {
     setHoverLoading(false);
   };
 
-  // Phase 3.2: Filter groups based on mode and search query
-  const getFilteredGroups = () => {
-    return groups.map((group) => {
-      let filteredTeams = group.teams;
-
-      // Apply filter mode
-      if (filterMode === 'advancing') {
-        filteredTeams = filteredTeams.filter((_, idx) => idx < 2);
-      } else if (filterMode === 'at-risk') {
-        filteredTeams = filteredTeams.filter((_, idx) => idx >= 2);
-      }
-
-      // Apply search query (case-insensitive)
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        filteredTeams = filteredTeams.filter((team) =>
-          team.name.toLowerCase().includes(query)
-        );
-      }
-
-      return {
-        ...group,
-        teams: filteredTeams,
-      };
-    }).filter((group) => group.teams.length > 0); // Hide groups with no matching teams
-  };
-
-  const filteredGroups = getFilteredGroups();
-
-  const heroColors = pathData ? nationalColors(pathData.team) : null;
-  const eliminationLabel = pathData?.eliminated
-    ? `ELIMINATED IN ${pathData.eliminated_in_round?.toUpperCase() || 'THE KNOCKOUTS'} · Lost to ${pathData.eliminated_by || 'opponent'} ${pathData.elimination_score || ''}`.trim()
-    : '';
-
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-blue-500/30">
-      <header className="backdrop-blur-md bg-slate-950/80 border-b border-slate-800">
+      <header className="sticky top-0 z-10 backdrop-blur-md bg-slate-950/80 border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-6 h-6 text-blue-500" />
@@ -235,59 +193,63 @@ export default function Home() {
                   </div>
                 </div>
               ) : (
-                <>
-                  {/* Phase 3.2: Filter bar */}
-                  <GroupFilterBar
-                    filterMode={filterMode}
-                    searchQuery={searchQuery}
-                    onFilterChange={setFilterMode}
-                    onSearchChange={setSearchQuery}
-                  />
-
-                  {/* Groups grid */}
-                  {filteredGroups.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                      {filteredGroups.map((g) => (
-                        <GroupStandingsStrip
-                          key={g.group}
-                          group={g.group}
-                          teams={g.teams}
-                          onTeamClick={fetchPath}
-                          onTeamHover={(teamName) => {
-                            if (teamName) {
-                              prefetchPath(teamName);
-                            } else {
-                              clearHover();
-                            }
-                          }}
-                          expandedTeams={expandedTeams}
-                          onExpandedChange={(teamName, isExpanded) => {
-                            setExpandedTeams((prev) => ({
-                              ...prev,
-                              [teamName]: isExpanded,
-                            }));
-                          }}
-                          isLive={isGroupLive(g.group)}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-center h-64 rounded-2xl border border-slate-800 bg-slate-900/50">
-                      <div className="text-center">
-                        <p className="text-slate-400 mb-2">No teams match your filters</p>
-                        <button
-                          onClick={() => {
-                            setFilterMode('all');
-                            setSearchQuery('');
-                          }}
-                          className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
-                        >
-                          Reset filters
-                        </button>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  {groups.map((g) => (
+                    <div
+                      key={g.group}
+                      className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden shadow-lg shadow-slate-900/50"
+                    >
+                      <div className="bg-slate-800/50 px-5 py-3 border-b border-slate-800">
+                        <h3 className="font-semibold text-slate-200">Group {g.group}</h3>
+                      </div>
+                      <div className="p-3">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="text-slate-500 text-xs text-left">
+                              <th className="px-2 py-2 font-medium">Team</th>
+                              <th className="px-2 py-2 font-medium text-center">PL</th>
+                              <th className="px-2 py-2 font-medium text-center">GD</th>
+                              <th className="px-2 py-2 font-medium text-center">PTS</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {g.teams.map((t, idx) => (
+                              <tr
+                                key={t.name}
+                                onClick={() => !t.eliminated && fetchPath(t.name)}
+                                onMouseEnter={() => !t.eliminated && prefetchPath(t.name)}
+                                onMouseLeave={clearHover}
+                                className={`group cursor-pointer border-t border-slate-800/50 transition-colors relative
+                                  ${t.eliminated ? 'cursor-not-allowed' : 'hover:bg-slate-800/80'}
+                                `}
+                              >
+                                <td className="px-2 py-3 flex items-center gap-3 relative">
+                                  <span className="text-slate-500 w-4 font-mono text-xs">{idx + 1}</span>
+                                  <span className={`text-xl shadow-sm transition-all ${t.eliminated ? 'grayscale opacity-50' : ''}`}>{t.flag}</span>
+                                  <span className={`font-medium ${t.eliminated ? 'text-slate-500' : 'text-slate-200 group-hover:text-blue-400 transition-colors'}`}>
+                                    {t.name}
+                                  </span>
+                                  {/* Red diagonal slash overlay for eliminated teams (1.2) */}
+                                  {t.eliminated && (
+                                    <span
+                                      aria-hidden
+                                      className="pointer-events-none absolute inset-0 flex items-center"
+                                    >
+                                      <span className="block w-full h-px bg-red-500/50 rotate-[-18deg] origin-center" />
+                                    </span>
+                                  )}
+                                </td>
+                                <td className={`px-2 py-3 text-center text-slate-400 ${t.eliminated ? 'text-slate-600' : ''}`}>{t.played}</td>
+                                <td className={`px-2 py-3 text-center text-slate-400 ${t.eliminated ? 'text-slate-600' : ''}`}>{t.goal_difference > 0 ? `+${t.goal_difference}` : t.goal_difference}</td>
+                                <td className={`px-2 py-3 text-center font-bold ${t.eliminated ? 'text-slate-600' : 'text-slate-200'}`}>{t.points}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
-                  )}
-                </>
+                  ))}
+                </div>
               )}
             </motion.div>
           ) : (
@@ -297,7 +259,7 @@ export default function Home() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.05 }}
               transition={{ duration: 0.3 }}
-              className="max-w-6xl mx-auto"
+              className="max-w-4xl mx-auto"
             >
               {pathLoading ? (
                 <div className="flex items-center justify-center h-64">
@@ -309,68 +271,121 @@ export default function Home() {
               ) : pathData ? (
                 <div className="space-y-8">
                   {/* Header (1.4 typography hierarchy) */}
-                  <div className="relative overflow-hidden rounded-3xl border border-slate-800 shadow-2xl shadow-slate-950/50">
-                    <div
-                      className="absolute inset-0"
-                      style={{
-                        background: heroColors
-                          ? `linear-gradient(135deg, ${heroColors.primary}, ${heroColors.secondary})`
-                          : 'linear-gradient(135deg, #0f172a, #020617)',
-                      }}
-                    />
-                    <div className="absolute inset-0 bg-slate-950/25 backdrop-blur-sm" />
-                    <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+                  <div className="bg-slate-900 rounded-3xl p-8 border border-slate-800 shadow-xl relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-8 opacity-10">
                       <Trophy className="w-64 h-64" />
                     </div>
 
-                    <div className="relative z-10 px-6 py-10 md:px-10 md:py-12">
-                      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-                        <div className="flex items-start gap-6">
-                          <div className={`text-[5.5rem] md:text-[7rem] leading-none drop-shadow-[0_12px_45px_rgba(0,0,0,0.45)] transition-all ${pathData.eliminated ? 'grayscale opacity-70' : ''}`}>
-                            {pathData.flag}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm uppercase tracking-[0.35em] text-slate-100/75 mb-3">
-                              Team Hero
-                            </p>
-                            <h2 className="text-5xl md:text-6xl font-extrabold text-white leading-tight tracking-tight">
-                              {pathData.team}
-                            </h2>
-                            <p className="mt-4 max-w-2xl text-sm md:text-base text-slate-100/90 leading-relaxed">
-                              {pathData.current_standing}
-                            </p>
-                          </div>
+                    <div className="relative z-10 flex items-center gap-6">
+                      <div className="relative shrink-0">
+                        <div className={`text-7xl md:text-8xl drop-shadow-lg transition-all ${pathData.eliminated ? 'grayscale opacity-60' : ''}`}>
+                          {pathData.flag}
                         </div>
-
-                        <div className="flex flex-col items-start gap-3 sm:items-end">
-                          <span className="inline-flex items-center rounded-full bg-white/15 border border-white/20 px-4 py-2 text-sm text-white/90 backdrop-blur-sm">
-                            {pathData.seed}
-                          </span>
-                          <span className="inline-flex items-center rounded-full bg-slate-950/75 border border-white/10 px-4 py-2 text-sm font-semibold text-slate-100">
-                            {pathData.current_standing}
-                          </span>
-                        </div>
+                        {/* ELIMINATED stamp badge (1.2) */}
+                        {pathData.eliminated && (
+                          <motion.div
+                            initial={{ opacity: 0, scale: 0.6, rotate: -8 }}
+                            animate={{ opacity: 1, scale: 1, rotate: -8 }}
+                            transition={{ duration: 0.35, ease: 'easeOut' }}
+                            className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                          >
+                            <span className="px-3 py-1.5 border-4 border-red-500 text-red-400 font-black text-sm md:text-base tracking-[0.25em] rounded-md bg-slate-950/70 backdrop-blur-sm">
+                              ELIMINATED
+                            </span>
+                          </motion.div>
+                        )}
                       </div>
-
-                      {pathData.eliminated && (
-                        <div className="mt-8 rounded-3xl border border-red-500/30 bg-red-950/80 p-5 text-sm text-red-100 ring-1 ring-red-500/20">
-                          <div className="font-semibold uppercase tracking-[0.18em] text-red-200 mb-1">Eliminated</div>
-                          <p className="text-base leading-7">
-                            Lost in <span className="font-semibold text-white">{pathData.eliminated_in_round || 'the Round of 32'}</span> to <span className="font-semibold text-white">{pathData.eliminated_by || 'their opponent'}</span>
-                            {pathData.elimination_score ? ` ${pathData.elimination_score}` : ''}.
+                      <div className="min-w-0">
+                        <h2 className="text-5xl md:text-7xl font-extrabold text-white mb-2 tracking-tight leading-none">
+                          {pathData.team}
+                        </h2>
+                        {pathData.error ? (
+                          <div className="inline-flex items-center gap-2 bg-red-950/50 text-red-400 px-4 py-2 rounded-full text-sm font-medium border border-red-900/50">
+                            <AlertTriangle className="w-4 h-4" />
+                            {pathData.error}
+                          </div>
+                        ) : (
+                          <p className="text-slate-400 text-base flex items-center gap-2 flex-wrap">
+                            <span className="bg-slate-800 text-slate-300 px-2 py-0.5 rounded text-xs font-mono border border-slate-700">
+                              {pathData.seed}
+                            </span>
+                            <span className="text-sm">{pathData.current_standing}</span>
                           </p>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
-
-                    {pathData.eliminated && (
-                      <div className="absolute inset-0 bg-red-950/20 pointer-events-none" />
-                    )}
                   </div>
 
-                  {/* Knockout Path — horizontal bracket timeline */}
+                  {/* Knockout Path */}
                   {!pathData.error && pathData.rounds && (
-                    <BracketPathView team={pathData.team} rounds={pathData.rounds} />
+                    <div className="space-y-6">
+                      <h3 className="text-2xl font-light tracking-tight text-slate-300 mb-6">
+                        Projected Path to the Final
+                      </h3>
+                      
+                      <div className="relative">
+                        <div className="absolute top-8 bottom-8 left-8 w-px bg-slate-800 hidden md:block" />
+                        
+                        <div className="space-y-6">
+                          {pathData.rounds.map((round, idx) => {
+                            const tier = roundTier(round.stage);
+                            const isWin = round.result && round.result.winner === pathData.team;
+                            const isLoss = round.result && round.result.winner !== pathData.team;
+                            return (
+                            <motion.div
+                              key={round.stage}
+                              initial={{ opacity: 0, x: -20 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ delay: idx * 0.1 }}
+                              className="relative flex flex-col md:flex-row gap-6 md:gap-8 items-start md:items-center"
+                            >
+                              {/* Stage Indicator — uses tier style (1.1) */}
+                              <div className={`hidden md:flex z-10 w-16 h-16 rounded-full ${tier.bg} ${tier.border} border-2 items-center justify-center ${tier.glow} shrink-0`}>
+                                <span className={`font-black text-sm tracking-[0.15em] ${tier.label}`}>
+                                  {roundShortLabel(round.stage)}
+                                </span>
+                              </div>
+
+                              {/* Card — uses tier style (1.1) */}
+                              <div className={`flex-1 w-full rounded-2xl border ${tier.border} ${tier.bg} p-6 ${tier.glow} ${tier.scale} transition-all ${
+                                isWin ? 'ring-1 ring-green-500/30' : isLoss ? 'ring-1 ring-red-500/30' : 'hover:brightness-110'
+                              }`}>
+                                <div className="flex items-center justify-between mb-4">
+                                  <span className={`text-[10px] font-bold uppercase tracking-[0.25em] ${tier.label}`}>
+                                    {round.stage}
+                                  </span>
+                                  {round.result && (
+                                    <span className={`font-mono font-black text-2xl tracking-tight ${isWin ? 'text-green-400' : 'text-red-400'}`}>
+                                      {round.result.score}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-col md:flex-row justify-between gap-4">
+                                  <div className="space-y-1">
+                                    <h4 className="text-[10px] uppercase tracking-[0.2em] text-slate-500 font-semibold">Opponent</h4>
+                                    <div className="text-2xl font-semibold text-white">
+                                      {round.opponent.label}
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1 md:text-right">
+                                    <h4 className="text-[10px] uppercase tracking-[0.2em] text-slate-500 font-semibold">Match</h4>
+                                    <p className="text-sm text-slate-300 font-medium">{round.date}</p>
+                                    <p className="text-xs text-slate-500">{round.city} &middot; {round.venue}</p>
+                                    {round.result && (
+                                      <div className={`mt-2 inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-[0.2em] ${isWin ? 'bg-green-500/10 text-green-400 border border-green-500/30' : 'bg-red-500/10 text-red-400 border border-red-500/30'}`}>
+                                        {isWin ? 'WIN' : 'LOSS'}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </motion.div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
                   )}
                 </div>
               ) : null}
@@ -444,7 +459,7 @@ export default function Home() {
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-500 pt-1">
-                        {headerLabel} — click to view path
+                        {headerLabel} \u2014 click to view path
                       </p>
                     </div>
                   );
