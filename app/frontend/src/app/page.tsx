@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, RefreshCw, Trophy, AlertTriangle, Calendar, MapPin } from 'lucide-react';
-import { roundTier, roundShortLabel } from './utils';
+import { nationalColors, roundTier, roundShortLabel } from './utils';
 import BracketPathView from './BracketPathView';
 
 interface Team {
@@ -137,6 +137,11 @@ export default function Home() {
     setHoverPath(null);
     setHoverLoading(false);
   };
+
+  const heroColors = pathData ? nationalColors(pathData.team) : null;
+  const eliminationLabel = pathData?.eliminated
+    ? `ELIMINATED IN ${pathData.eliminated_in_round?.toUpperCase() || 'THE KNOCKOUTS'} · Lost to ${pathData.eliminated_by || 'opponent'} ${pathData.elimination_score || ''}`.trim()
+    : '';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-blue-500/30">
@@ -272,49 +277,63 @@ export default function Home() {
               ) : pathData ? (
                 <div className="space-y-8">
                   {/* Header (1.4 typography hierarchy) */}
-                  <div className="bg-slate-900 rounded-3xl p-8 border border-slate-800 shadow-xl relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-8 opacity-10">
+                  <div className="relative overflow-hidden rounded-3xl border border-slate-800 shadow-2xl shadow-slate-950/50">
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background: heroColors
+                          ? `linear-gradient(135deg, ${heroColors.primary}, ${heroColors.secondary})`
+                          : 'linear-gradient(135deg, #0f172a, #020617)',
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-slate-950/25 backdrop-blur-sm" />
+                    <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
                       <Trophy className="w-64 h-64" />
                     </div>
 
-                    <div className="relative z-10 flex items-center gap-6">
-                      <div className="relative shrink-0">
-                        <div className={`text-7xl md:text-8xl drop-shadow-lg transition-all ${pathData.eliminated ? 'grayscale opacity-60' : ''}`}>
-                          {pathData.flag}
-                        </div>
-                        {/* ELIMINATED stamp badge (1.2) */}
-                        {pathData.eliminated && (
-                          <motion.div
-                            initial={{ opacity: 0, scale: 0.6, rotate: -8 }}
-                            animate={{ opacity: 1, scale: 1, rotate: -8 }}
-                            transition={{ duration: 0.35, ease: 'easeOut' }}
-                            className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                          >
-                            <span className="px-3 py-1.5 border-4 border-red-500 text-red-400 font-black text-sm md:text-base tracking-[0.25em] rounded-md bg-slate-950/70 backdrop-blur-sm">
-                              ELIMINATED
-                            </span>
-                          </motion.div>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <h2 className="text-5xl md:text-7xl font-extrabold text-white mb-2 tracking-tight leading-none">
-                          {pathData.team}
-                        </h2>
-                        {pathData.error ? (
-                          <div className="inline-flex items-center gap-2 bg-red-950/50 text-red-400 px-4 py-2 rounded-full text-sm font-medium border border-red-900/50">
-                            <AlertTriangle className="w-4 h-4" />
-                            {pathData.error}
+                    <div className="relative z-10 px-6 py-10 md:px-10 md:py-12">
+                      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+                        <div className="flex items-start gap-6">
+                          <div className={`text-[5.5rem] md:text-[7rem] leading-none drop-shadow-[0_12px_45px_rgba(0,0,0,0.45)] transition-all ${pathData.eliminated ? 'grayscale opacity-70' : ''}`}>
+                            {pathData.flag}
                           </div>
-                        ) : (
-                          <p className="text-slate-400 text-base flex items-center gap-2 flex-wrap">
-                            <span className="bg-slate-800 text-slate-300 px-2 py-0.5 rounded text-xs font-mono border border-slate-700">
-                              {pathData.seed}
-                            </span>
-                            <span className="text-sm">{pathData.current_standing}</span>
-                          </p>
-                        )}
+                          <div className="min-w-0">
+                            <p className="text-sm uppercase tracking-[0.35em] text-slate-100/75 mb-3">
+                              Team Hero
+                            </p>
+                            <h2 className="text-5xl md:text-6xl font-extrabold text-white leading-tight tracking-tight">
+                              {pathData.team}
+                            </h2>
+                            <p className="mt-4 max-w-2xl text-sm md:text-base text-slate-100/90 leading-relaxed">
+                              {pathData.current_standing}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-start gap-3 sm:items-end">
+                          <span className="inline-flex items-center rounded-full bg-white/15 border border-white/20 px-4 py-2 text-sm text-white/90 backdrop-blur-sm">
+                            {pathData.seed}
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-slate-950/75 border border-white/10 px-4 py-2 text-sm font-semibold text-slate-100">
+                            {pathData.current_standing}
+                          </span>
+                        </div>
                       </div>
+
+                      {pathData.eliminated && (
+                        <div className="mt-8 rounded-3xl border border-red-500/30 bg-red-950/80 p-5 text-sm text-red-100 ring-1 ring-red-500/20">
+                          <div className="font-semibold uppercase tracking-[0.18em] text-red-200 mb-1">Eliminated</div>
+                          <p className="text-base leading-7">
+                            Lost in <span className="font-semibold text-white">{pathData.eliminated_in_round || 'the Round of 32'}</span> to <span className="font-semibold text-white">{pathData.eliminated_by || 'their opponent'}</span>
+                            {pathData.elimination_score ? ` ${pathData.elimination_score}` : ''}.
+                          </p>
+                        </div>
+                      )}
                     </div>
+
+                    {pathData.eliminated && (
+                      <div className="absolute inset-0 bg-red-950/20 pointer-events-none" />
+                    )}
                   </div>
 
                   {/* Knockout Path — horizontal bracket timeline */}
