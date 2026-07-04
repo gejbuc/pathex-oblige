@@ -1,58 +1,9 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Calendar, MapPin, Trophy } from "lucide-react";
-import { countdownFor, liveCountdownFor, roundShortLabel, roundTier, type LiveCountdownState } from "./utils";
-
-/**
- * useCountdown — ticks every second for a live countdown label.
- */
-function useCountdown(dateStr: string): LiveCountdownState {
-  const [state, setState] = useState(() => liveCountdownFor(dateStr));
-
-  useEffect(() => {
-    const tick = () => setState(liveCountdownFor(dateStr));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [dateStr]);
-
-  return state;
-}
-
-/**
- * LiveCountdownBadge — a seconds-precision ticking countdown for the next match.
- */
-function LiveCountdownBadge({ dateStr }: { dateStr: string }) {
-  const state = useCountdown(dateStr);
-  const { status, label, secondsRemaining } = state;
-
-  const badgeClass =
-    status === "live"
-      ? "bg-red-500/20 text-red-400 animate-pulse border border-red-500/50"
-      : status === "today"
-        ? "bg-amber-500/15 text-amber-300 border border-amber-500/40"
-        : "bg-indigo-500/15 text-indigo-300 border border-indigo-500/40";
-
-  const prefix = status === "live" ? "" : secondsRemaining !== null && secondsRemaining > 0 ? "in " : "";
-
-  return (
-    <motion.div
-      key={status}
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.25 }}
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black tracking-[0.15em] ${badgeClass}`}
-    >
-      {status === "live" && (
-        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-      )}
-      {prefix}
-      {label.toUpperCase()}
-    </motion.div>
-  );
-}
+import { countdownFor, roundShortLabel, roundTier } from "./utils";
 
 export interface BracketRound {
   stage: string;
@@ -286,12 +237,10 @@ function RoundDetail({
   round,
   state,
   compact,
-  isNextMatch,
 }: {
   round: BracketRound;
   state: NodeState;
   compact?: boolean;
-  isNextMatch?: boolean;
 }) {
   const tier = roundTier(round.stage);
   const countdown = countdownFor(round.date);
@@ -311,11 +260,6 @@ function RoundDetail({
           <span className={`font-mono font-black text-lg ${isWin ? "text-green-400" : "text-red-400"}`}>
             {round.result.score}
           </span>
-        ) : isNextMatch ? (
-          <div className="flex flex-col items-end gap-1.5">
-            <LiveCountdownBadge dateStr={round.date} />
-            <span className="text-[9px] text-slate-500 tracking-wider uppercase">Next match</span>
-          </div>
         ) : (
           <span
             className={`text-[10px] font-black tracking-[0.15em] px-2 py-0.5 rounded-full ${
@@ -331,10 +275,7 @@ function RoundDetail({
         )}
       </div>
       <p className={`font-semibold text-white ${compact ? "text-sm" : "text-base"} truncate`}>
-        <span className="mr-1.5">
-          {round.opponent.label.match(/^\p{Emoji_Presentation}\S*/u)?.[0] ?? round.opponent.label.split(" ")[0]}
-        </span>
-        {round.opponent.label.replace(/^\p{Emoji_Presentation}\S*\s*/u, "")}
+        vs {round.opponent.label}
       </p>
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-slate-500 ${compact ? "text-[10px]" : "text-xs"}`}>
         <span className="inline-flex items-center gap-1">
@@ -383,25 +324,6 @@ export default function BracketPathView({ team, rounds }: BracketPathViewProps) 
           </motion.div>
         )}
       </div>
-
-      {/* 2.3: Next match countdown banner */}
-      {firstOpenIdx !== -1 && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15, duration: 0.3 }}
-          className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900/70 border border-slate-800 w-fit"
-        >
-          <span className="text-xs text-slate-400 uppercase tracking-[0.18em] font-semibold shrink-0">
-            Next match
-          </span>
-          <LiveCountdownBadge dateStr={rounds[firstOpenIdx].date} />
-          <span className="text-lg leading-none" title={rounds[firstOpenIdx].opponent.label}>
-            {/* Extract just the leading flag emoji from the opponent label */}
-            {rounds[firstOpenIdx].opponent.label.match(/^\p{Emoji_Presentation}\S*/u)?.[0] ?? rounds[firstOpenIdx].opponent.label.split(" ")[0]}
-          </span>
-        </motion.div>
-      )}
 
       {/* Desktop: horizontal arc bracket */}
       <div className="hidden md:block relative">
@@ -485,7 +407,6 @@ export default function BracketPathView({ team, rounds }: BracketPathViewProps) 
                 <RoundDetail
                   round={rounds[activeIdx]}
                   state={nodeState(rounds[activeIdx], team, activeIdx, rounds)}
-                  isNextMatch={activeIdx === firstOpenIdx}
                 />
               </motion.div>
             ) : (
@@ -575,7 +496,7 @@ export default function BracketPathView({ team, rounds }: BracketPathViewProps) 
                   </div>
                 </div>
                 <div className="flex-1 min-w-0 pb-1">
-                  <RoundDetail round={round} state={state} compact isNextMatch={i === firstOpenIdx} />
+                  <RoundDetail round={round} state={state} compact />
                 </div>
               </motion.div>
             );
