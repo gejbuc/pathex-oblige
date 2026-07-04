@@ -173,7 +173,7 @@ function parseScheduleDate(dateStr: string, now: Date = new Date()): Date | null
   const day = parseInt(dayStr, 10);
   const hour = hourStr ? parseInt(hourStr, 10) : 20;
   const min = minStr ? parseInt(minStr, 10) : 0;
-  let year = now.getFullYear();
+  const year = now.getFullYear();
   let target = new Date(year, month, day, hour, min, 0, 0);
   if (target.getTime() < now.getTime() - 1000 * 60 * 60 * 24 * 30) {
     target = new Date(year + 1, month, day, hour, min, 0, 0);
