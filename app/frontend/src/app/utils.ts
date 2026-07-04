@@ -161,24 +161,52 @@ export interface CountdownState {
 function parseScheduleDate(dateStr: string, now: Date = new Date()): Date | null {
   if (!dateStr) return null;
   const cleaned = dateStr.split("\u00b7")[0].trim();
-  const match = cleaned.match(/([A-Za-z]{3}),\s*([A-Za-z]{3})\s+(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
-  if (!match) return null;
-  const [, , monthAbbr, dayStr, hourStr, minStr] = match;
-  const monthMap: Record<string, number> = {
-    Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
-    Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
-  };
-  const month = monthMap[monthAbbr];
-  if (month === undefined) return null;
-  const day = parseInt(dayStr, 10);
-  const hour = hourStr ? parseInt(hourStr, 10) : 20;
-  const min = minStr ? parseInt(minStr, 10) : 0;
-  const year = now.getFullYear();
-  let target = new Date(year, month, day, hour, min, 0, 0);
-  if (target.getTime() < now.getTime() - 1000 * 60 * 60 * 24 * 30) {
-    target = new Date(year + 1, month, day, hour, min, 0, 0);
+
+  // Format 1 (ESPN): "Sat, Jul 4 · 3:00 PM" or "Sat, Jul 4"
+  const espnMatch = cleaned.match(/([A-Za-z]{3}),\s*([A-Za-z]{3})\s+(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (espnMatch) {
+    const [, , monthAbbr, dayStr, hourStr, minStr] = espnMatch;
+    const monthMap: Record<string, number> = {
+      Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+      Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+    };
+    const month = monthMap[monthAbbr];
+    if (month === undefined) return null;
+    const day = parseInt(dayStr, 10);
+    const hour = hourStr ? parseInt(hourStr, 10) : 20;
+    const min = minStr ? parseInt(minStr, 10) : 0;
+    const year = now.getFullYear();
+    let target = new Date(year, month, day, hour, min, 0, 0);
+    if (target.getTime() < now.getTime() - 1000 * 60 * 60 * 24 * 30) {
+      target = new Date(year + 1, month, day, hour, min, 0, 0);
+    }
+    return target;
   }
-  return target;
+
+  // Format 2 (schedule.ts): "July 4" or "June 28"
+  const scheduleMatch = cleaned.match(/([A-Za-z]+)\s+(\d{1,2})/);
+  if (scheduleMatch) {
+    const [, monthFull, dayStr] = scheduleMatch;
+    const monthMap: Record<string, number> = {
+      January: 0, February: 1, March: 2, April: 3, May: 4, June: 5,
+      July: 6, August: 7, September: 8, October: 9, November: 10, December: 11,
+      // Short forms too, just in case
+      Jan: 0, Feb: 1, Mar: 2, Apr: 3, Jun: 5, Jul: 6,
+      Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+    };
+    const month = monthMap[monthFull];
+    if (month === undefined) return null;
+    const day = parseInt(dayStr, 10);
+    const year = now.getFullYear();
+    // Default kickoff 20:00 local when no time is present
+    let target = new Date(year, month, day, 20, 0, 0, 0);
+    if (target.getTime() < now.getTime() - 1000 * 60 * 60 * 24 * 30) {
+      target = new Date(year + 1, month, day, 20, 0, 0, 0);
+    }
+    return target;
+  }
+
+  return null;
 }
 
 export function countdownFor(
@@ -214,4 +242,80 @@ export function countdownFor(
     label = `${minutes}m`;
   }
   return { status: "upcoming", label: future ? `in ${label}` : `${label} ago` };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2.3: Live countdown state — seconds-precision for ±90 min window.
+// ---------------------------------------------------------------------------
+export interface LiveCountdownState extends CountdownState {
+  /** Remaining seconds (negative = past kickoff), null when date unparseable. */
+  secondsRemaining: number | null;
+  /** Full decomposed time for rendering h/m/s */
+  parts: { days: number; hours: number; minutes: number; seconds: number };
+}
+
+export function liveCountdownFor(
+  dateStr: string,
+  now: Date = new Date()
+): LiveCountdownState {
+  const target = parseScheduleDate(dateStr, now);
+  if (!target) {
+    return {
+      status: "upcoming",
+      label: "TBD",
+      secondsRemaining: null,
+      parts: { days: 0, hours: 0, minutes: 0, seconds: 0 },
+    };
+  }
+
+  const diffMs = target.getTime() - now.getTime();
+  const diffSec = Math.floor(diffMs / 1000);
+  const absSec = Math.abs(diffSec);
+  const NINETY_MIN_SEC = 90 * 60;
+
+  const days = Math.floor(absSec / 86400);
+  const hours = Math.floor((absSec % 86400) / 3600);
+  const minutes = Math.floor((absSec % 3600) / 60);
+  const seconds = absSec % 60;
+  const parts = { days, hours, minutes, seconds };
+
+  if (absSec <= NINETY_MIN_SEC) {
+    return { status: "live", label: "LIVE", secondsRemaining: diffSec, parts };
+  }
+
+  const sameDay =
+    target.getFullYear() === now.getFullYear() &&
+    target.getMonth() === now.getMonth() &&
+    target.getDate() === now.getDate();
+
+  if (sameDay) {
+    // Still show a ticking label with h/m/s precision on match day
+    const timeLabel =
+      hours > 0
+        ? `${hours}h ${minutes}m ${String(seconds).padStart(2, "0")}s`
+        : `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+    return {
+      status: "today",
+      label: timeLabel,
+      secondsRemaining: diffSec,
+      parts,
+    };
+  }
+
+  const future = diffSec > 0;
+  let label: string;
+  if (days > 0) {
+    label = `${days}d ${hours}h ${minutes}m`;
+  } else if (hours > 0) {
+    label = `${hours}h ${minutes}m`;
+  } else {
+    label = `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+  }
+
+  return {
+    status: "upcoming",
+    label: future ? label : `${label} ago`,
+    secondsRemaining: diffSec,
+    parts,
+  };
 }
